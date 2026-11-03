@@ -1,0 +1,73 @@
+{
+  "name": "tour_name,local_quizimport",
+  "description": "tour_description,local_quizimport",
+  "pathmatch": "/local/quizimport/index.php?%source=%",
+  "enabled": "1",
+  "sortorder": "0",
+  "endtourlabel": "tour_end,local_quizimport",
+  "configdata": "{\"placement\":\"bottom\",\"orphan\":\"0\",\"backdrop\":\"1\",\"reflex\":\"0\",\"filtervalues\":{\"accessdate\":{\"filter_accessdate\":\"tool_usertours_accountcreation\",\"filter_accessdate_range\":0,\"filter_accessdate_enabled\":\"0\"},\"category\":[],\"course\":[],\"courseformat\":[],\"role\":[],\"theme\":[],\"cssselector\":[]}}",
+  "displaystepnumbers": true,
+  "version": "2026110305",
+  "steps": [
+    {
+      "title": "tour_quizzes_title,local_quizimport",
+      "content": "tour_quizzes,local_quizimport",
+      "contentformat": "1",
+      "targettype": "0",
+      "targetvalue": "#id_quizzesheader",
+      "sortorder": "0",
+      "configdata": "{\"placement\": \"right\"}",
+      "files": []
+    },
+    {
+      "title": "tour_already_title,local_quizimport",
+      "content": "tour_already,local_quizimport",
+      "contentformat": "1",
+      "targettype": "0",
+      "targetvalue": ".local-quizimport-already",
+      "sortorder": "1",
+      "configdata": "{\"placement\": \"right\"}",
+      "files": []
+    },
+    {
+      "title": "tour_bring_title,local_quizimport",
+      "content": "tour_bring,local_quizimport",
+      "contentformat": "1",
+      "targettype": "0",
+      "targetvalue": "#id_modeheader",
+      "sortorder": "2",
+      "configdata": "{\"placement\": \"right\"}",
+      "files": []
+    },
+    {
+      "title": "tour_total_title,local_quizimport",
+      "content": "tour_total,local_quizimport",
+      "contentformat": "1",
+      "targettype": "0",
+      "targetvalue": "#local-quizimport-summary",
+      "sortorder": "3",
+      "configdata": "{\"placement\": \"top\"}",
+      "files": []
+    },
+    {
+      "title": "tour_import_title,local_quizimport",
+      "content": "tour_import,local_quizimport",
+      "contentformat": "1",
+      "targettype": "0",
+      "targetvalue": "#id_submitbutton",
+      "sortorder": "4",
+      "configdata": "{\"placement\": \"top\"}",
+      "files": []
+    },
+    {
+      "title": "tour_guide_title,local_quizimport",
+      "content": "tour_guide,local_quizimport",
+      "contentformat": "1",
+      "targettype": "0",
+      "targetvalue": ".local-quizimport-guidelink",
+      "sortorder": "5",
+      "configdata": "{\"placement\": \"bottom\"}",
+      "files": []
+    }
+  ]
+}

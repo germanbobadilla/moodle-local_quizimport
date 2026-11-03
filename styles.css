@@ -1,0 +1,179 @@
+/* Quiz import: the how-to guide (guide.php). */
+
+.local-quizimport-guide {
+    max-width: 960px;
+}
+
+/* The process at a glance: numbered steps in a row, wrapping on small screens. */
+.local-quizimport-guide .lqi-flow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    padding: 0;
+    margin: .75rem 0 1.25rem;
+    list-style: none;
+}
+
+.local-quizimport-guide .lqi-flow li {
+    display: flex;
+    flex: 1 1 160px;
+    align-items: flex-start;
+    gap: .5rem;
+    padding: .75rem;
+    border: 1px solid var(--bs-border-color, #dee2e6);
+    border-radius: .5rem;
+    background: var(--bs-body-bg, #fff);
+}
+
+.local-quizimport-guide .lqi-num {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 50%;
+    background: var(--bs-primary, #0f6cbf);
+    color: #fff;
+    font-weight: 700;
+    font-size: .9rem;
+}
+
+.local-quizimport-guide .lqi-step {
+    padding: 1.5rem 0;
+    border-top: 1px solid var(--bs-border-color, #dee2e6);
+}
+
+.local-quizimport-guide .lqi-step-head {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    margin-bottom: .75rem;
+}
+
+.local-quizimport-guide .lqi-step-body {
+    padding-left: 2.5rem;
+}
+
+.local-quizimport-guide .lqi-figure {
+    margin: 1rem 0 0;
+}
+
+.local-quizimport-guide .lqi-shot {
+    max-width: 100%;
+    height: auto;
+    border: 1px solid var(--bs-border-color, #dee2e6);
+    border-radius: .5rem;
+    box-shadow: 0 .25rem .75rem rgba(0, 0, 0, .08);
+}
+
+.local-quizimport-guide .lqi-pair {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 1rem;
+}
+
+.local-quizimport-guide .lqi-pair .lqi-figure:first-child {
+    flex: 0 0 auto;
+}
+
+.local-quizimport-guide .lqi-pair .lqi-figure:last-child {
+    flex: 1 1 400px;
+}
+
+/* The two options explained: a category of 20 questions, and what arrives with each option. */
+.local-quizimport-guide .lqi-compare {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem;
+    margin: 1rem 0 .5rem;
+}
+
+.local-quizimport-guide .lqi-results {
+    display: flex;
+    flex: 1 1 320px;
+    flex-direction: column;
+    gap: .75rem;
+}
+
+.local-quizimport-guide .lqi-card {
+    flex: 1 1 260px;
+    padding: .9rem 1rem;
+    border: 1px solid var(--bs-border-color, #dee2e6);
+    border-radius: .5rem;
+    background: var(--bs-body-bg, #fff);
+}
+
+.local-quizimport-guide .lqi-result {
+    flex: 0 0 auto;
+    border-left: 4px solid var(--bs-primary, #0f6cbf);
+}
+
+.local-quizimport-guide .lqi-random {
+    border-left: 4px solid var(--bs-warning, #f0ad4e);
+}
+
+.local-quizimport-guide .lqi-arrow {
+    flex: 0 0 auto;
+    font-size: 2rem;
+    color: var(--bs-secondary-color, #6a737b);
+}
+
+.local-quizimport-guide .lqi-squares {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: .5rem 0;
+}
+
+.local-quizimport-guide .lqi-sq {
+    display: inline-block;
+    width: 16px;
+    height: 16px;
+    border: 1px solid #8f959e;
+    border-radius: 3px;
+    background: #fff;
+    vertical-align: middle;
+}
+
+.local-quizimport-guide .lqi-sq.lqi-used {
+    border-color: var(--bs-primary, #0f6cbf);
+    background: var(--bs-primary, #0f6cbf);
+}
+
+.local-quizimport-guide .lqi-faq {
+    padding: .6rem 0;
+    border-bottom: 1px solid var(--bs-border-color, #dee2e6);
+}
+
+.local-quizimport-guide .lqi-faq summary {
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.local-quizimport-guide .lqi-figure,
+.local-quizimport-guide .lqi-card,
+.local-quizimport-guide .lqi-results {
+    min-width: 0;
+    max-width: 100%;
+}
+
+@media (max-width: 575px) {
+    .local-quizimport-guide .lqi-step-body {
+        padding-left: 0;
+    }
+
+    .local-quizimport-guide .lqi-pair .lqi-figure:last-child,
+    .local-quizimport-guide .lqi-card,
+    .local-quizimport-guide .lqi-results {
+        flex-basis: 100%;
+    }
+
+    .local-quizimport-guide .lqi-arrow {
+        width: 100%;
+        text-align: center;
+        transform: rotate(90deg);
+    }
+}
