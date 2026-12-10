@@ -72,10 +72,10 @@ In a course, go to *More > Import quizzes*:
 2. **Tick the quizzes.** Each one shows how many questions it would bring in each mode. A box
    below keeps the running total for what is ticked (a category shared by two quizzes is counted
    once), with the estimated time. It turns yellow when the import passes the site's
-   large-import limit.
+   large-import limit, or red, blocking the import, for people who may not go over it.
 3. **Name each quiz's category.** The box next to each quiz is filled in from the site setting and
-   can be changed.
-4. **Choose what to bring**, if the site allows it, and click *Import selected quizzes*.
+   can be changed by people who may rename categories.
+4. **Choose what to bring**, if your role allows it, and click *Import selected quizzes*.
 
 The import page lists the course's recent imports: queued or running with the time left,
 finished with each quiz's results, or failed with the reason. When an import finishes, the
@@ -124,23 +124,50 @@ Which bank they go into:
 
 Settings are in *Site administration > Plugins > Local plugins > Quiz import*.
 
+**Access**
+
 | Setting | Default | Description |
 | --- | --- | --- |
 | Enable quiz import | On | Shows *Import quizzes* in the course menu. |
-| Roles that can import quizzes | Editing teacher, Manager | People with any of these roles in a course can import quizzes into it, from other courses where they have one of these roles, whatever the role's capabilities. If a role lacks Moodle's backup and restore permissions, backup and restore run as the main site administrator; the person who imported is still the one recorded and notified. With no role chosen, access follows the `local/quizimport:import` capability together with `moodle/restore:restoretargetimport`. |
-| What to bring by default | Only the questions the quiz uses | The mode selected first. |
-| Teachers choose what to bring | On | When off, every import uses the default. |
+| Roles that can import quizzes | Editing teacher, Manager | People with any of these roles in a course can import quizzes into it, from other courses where they have one of these roles, whatever the role's capabilities. If a role lacks Moodle's backup and restore permissions, backup and restore run as the main site administrator; the person who imported is still the one recorded and notified. Leave empty to use the `local/quizimport:import` capability together with `moodle/restore:restoretargetimport`. |
+| Roles that can bring whole categories | Manager | Everyone else brings only the questions the quizzes use. |
+| Roles that can choose what to bring | Editing teacher, Manager | Everyone else gets the default. Only matters for people who can bring whole categories. |
+| Roles that can rename the category | Editing teacher, Manager | Everyone else gets the proposed name. |
+| Roles that can import separate copies | Editing teacher, Manager | Everyone else can't tick a quiz that is already in the course. |
+| Roles that can make large imports | Editing teacher, Manager | For everyone else, the large-import warning is a limit. |
+
+Each feature list goes with the feature's capability (see below): people need one of the roles
+and the capability. Leave a list empty to rely on the capability alone. Site administrators can
+always do everything.
+
+**What comes with each quiz**
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| What to bring by default | Only the questions the quiz uses | The mode selected first, or the one always used by people who can't choose. |
 | Large import warning | 300 | The number of questions above which teachers are warned. With "Whole categories", the warning explains that this mode brings every question in each category. |
+
+**Category for each quiz**
+
+| Setting | Default | Description |
+| --- | --- | --- |
 | Name of each quiz's category | The quiz's name | What the name box next to each quiz is filled in with: the quiz's name, or a numbered name. |
 | Numbered name | Week # | The pattern for numbered names, with # for the number. |
 
-Site administrators can always import.
-
 ## Capabilities
 
-| Capability | Description |
-| --- | --- |
-| `local/quizimport:import` | Import quizzes into a course. Used when no role is chosen in *Roles that can import quizzes*. |
+Each feature is a capability, so you can turn it on or off for each role in *Site administration >
+Users > Permissions > Define roles*, under "Quiz import", or override it in a course or category.
+The features also need one of the roles in their setting.
+
+| Capability | Default roles | Description |
+| --- | --- | --- |
+| `local/quizimport:import` | Editing teacher, Manager | Import quizzes into a course. Used when no role is chosen in *Roles that can import quizzes*. |
+| `local/quizimport:wholecategories` | Manager | Bring whole categories. Without it, people bring only the questions the quizzes use. |
+| `local/quizimport:choosemode` | Editing teacher, Manager | Choose what to bring on each import. Only counts with whole categories; without it, the site's default is used. |
+| `local/quizimport:renamecategory` | Editing teacher, Manager | Change the name of each quiz's category. Without it, the name the site proposes is used. |
+| `local/quizimport:importcopy` | Editing teacher, Manager | Import a quiz already in the course as a separate copy. Without it, those quizzes can't be ticked. |
+| `local/quizimport:largeimport` | Editing teacher, Manager | Import more questions than the large-import limit. Without it, the limit blocks the import instead of only warning. |
 
 ## How it works
 

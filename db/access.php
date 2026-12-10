@@ -37,4 +37,58 @@ $capabilities = [
             'manager' => CAP_ALLOW,
         ],
     ],
+
+    // Bring whole categories: every question in each category a quiz uses, not only the ones it
+    // uses. Not given to editing teachers by default. People also need one of the roles in the
+    // setting "Roles that can bring whole categories" (any role, when it lists none).
+    'local/quizimport:wholecategories' => [
+        'captype' => 'write',
+        'contextlevel' => CONTEXT_COURSE,
+        'archetypes' => [
+            'manager' => CAP_ALLOW,
+        ],
+    ],
+
+    // Choose, on each import, between the questions the quizzes use and whole categories. Only
+    // counts with whole categories too. Without it, the site's default is used.
+    'local/quizimport:choosemode' => [
+        'captype' => 'write',
+        'contextlevel' => CONTEXT_COURSE,
+        'archetypes' => [
+            'editingteacher' => CAP_ALLOW,
+            'manager' => CAP_ALLOW,
+        ],
+    ],
+
+    // Change the name of the category each quiz's questions go into. Without it, the name the
+    // site proposes (the quiz's name or a numbered name) is used.
+    'local/quizimport:renamecategory' => [
+        'captype' => 'write',
+        'contextlevel' => CONTEXT_COURSE,
+        'archetypes' => [
+            'editingteacher' => CAP_ALLOW,
+            'manager' => CAP_ALLOW,
+        ],
+    ],
+
+    // Import a quiz that is already in the course as a separate copy, with all its questions.
+    'local/quizimport:importcopy' => [
+        'captype' => 'write',
+        'contextlevel' => CONTEXT_COURSE,
+        'archetypes' => [
+            'editingteacher' => CAP_ALLOW,
+            'manager' => CAP_ALLOW,
+        ],
+    ],
+
+    // Import more questions than the site's large-import limit. Without it, the limit blocks
+    // the import instead of only warning.
+    'local/quizimport:largeimport' => [
+        'captype' => 'write',
+        'contextlevel' => CONTEXT_COURSE,
+        'archetypes' => [
+            'editingteacher' => CAP_ALLOW,
+            'manager' => CAP_ALLOW,
+        ],
+    ],
 ];

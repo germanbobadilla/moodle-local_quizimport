@@ -28,9 +28,11 @@ require_once($CFG->libdir . '/formslib.php');
  * Custom data:
  * - quizzes: cmid => object with name, section, fixedslots, randomslots, categories,
  *   exactquestions, allquestions (from quiz_inspector::plan())
- * - allowchoice: whether the teacher may choose the mode
- * - defaultmode: the site's default mode
- * - groupdefaults: cmid => the name proposed for that quiz's category ("Whole categories")
+ * - can: what the user may do, from local_quizimport_permissions()
+ * - defaultmode: the mode selected first, from local_quizimport_mode()
+ * - groupdefaults: cmid => the name proposed for that quiz's category
+ * - large: the site's large-import limit (0 for none)
+ * - total: function (int[] $cmids, string $mode): int, the questions an import would bring
  *
  * @package    local_quizimport
  * @copyright  2026 German Bobadilla, MA
@@ -55,16 +57,25 @@ class select_quizzes extends \moodleform {
             \html_writer::tag('strong', get_string('quizzes_intro', 'local_quizimport'))
             . \html_writer::tag('p', get_string('quizzes_explain', 'local_quizimport'), ['class' => 'mt-2 mb-1'])
             . \html_writer::tag('p', get_string('quizzes_legend', 'local_quizimport'), ['class' => 'text-muted small mb-0']));
+        $can = $data['can'];
         foreach ($data['quizzes'] as $cmid => $quiz) {
+            // Without whole categories, only the count for the questions the quiz uses matters.
+            $summary = $can['whole'] ? 'quizsummary' : 'quizsummary_exact';
             $label = \html_writer::tag('strong', $quiz->name) . ' '
-                . \html_writer::span(get_string('quizsummary', 'local_quizimport', $quiz), 'text-muted small d-block');
+                . \html_writer::span(get_string($summary, 'local_quizimport', $quiz), 'text-muted small d-block');
+            $attributes = ['group' => 1];
             if ($quiz->existing !== null) {
-                // Already in this course: left unticked; ticking it brings a separate copy.
+                // Already in this course: left unticked; ticking it brings a separate copy, for
+                // those who may import copies. For the others it can't be ticked.
                 $badge = \html_writer::span(get_string('alreadyhere', 'local_quizimport', $quiz->existing),
                     'badge bg-warning text-dark local-quizimport-already');
-                $label .= \html_writer::div($badge . ' ' . get_string('alreadyhere_desc', 'local_quizimport', $quiz), 'small mt-1');
+                $desc = $can['copy'] ? 'alreadyhere_desc' : 'alreadyhere_nocopy';
+                $label .= \html_writer::div($badge . ' ' . get_string($desc, 'local_quizimport', $quiz), 'small mt-1');
+                if (!$can['copy']) {
+                    $attributes = ['disabled' => 'disabled'];
+                }
             }
-            $mform->addElement('advcheckbox', "quizzes[$cmid]", null, $label, ['group' => 1]);
+            $mform->addElement('advcheckbox', "quizzes[$cmid]", null, $label, $attributes);
         }
         $this->add_checkbox_controller(1);
 
@@ -72,7 +83,7 @@ class select_quizzes extends \moodleform {
         $mform->setExpanded('modeheader');
         $mform->addElement('static', 'modeintro', '', get_string('whattobring_intro', 'local_quizimport'));
         $modes = [importer::MODE_EXACT => 'mode_exact', importer::MODE_ALL => 'mode_all'];
-        if ($data['allowchoice']) {
+        if ($can['choose']) {
             foreach ($modes as $value => $string) {
                 $label = \html_writer::tag('strong', get_string($string, 'local_quizimport'));
                 $mform->addElement('radio', 'mode', '', $label, $value);
@@ -117,6 +128,10 @@ class select_quizzes extends \moodleform {
             $mform->setType("groupname[$cmid]", PARAM_TEXT);
             $mform->setDefault("groupname[$cmid]", $data['groupdefaults'][$cmid] ?? $quiz->name);
             $mform->hideIf("groupname[$cmid]", "quizzes[$cmid]", 'notchecked');
+            if (!$data['can']['rename']) {
+                // Shown, but fixed: the proposed name is used.
+                $mform->hardFreeze("groupname[$cmid]");
+            }
         }
     }
 
@@ -134,10 +149,28 @@ class select_quizzes extends \moodleform {
             $first = array_key_first($this->_customdata['quizzes']);
             $errors["quizzes[$first]"] = get_string('error_noquizzes', 'local_quizimport');
         }
-        // Each imported quiz needs a name for its category.
-        foreach (array_keys(array_filter($data['quizzes'] ?? [])) as $cmid) {
-            if (trim((string) ($data['groupname'][$cmid] ?? '')) === '') {
-                $errors["groupname[$cmid]"] = get_string('error_groupname', 'local_quizimport');
+        $can = $this->_customdata['can'];
+        // Quizzes already here count only for those who may import copies (see index.php).
+        $ticked = array_values(array_filter(array_keys(array_filter($data['quizzes'] ?? [])),
+            fn($cmid) => $can['copy'] || ($this->_customdata['quizzes'][$cmid]->existing ?? null) === null));
+        // Each imported quiz needs a name for its category (fixed names are always filled in).
+        if ($can['rename']) {
+            foreach ($ticked as $cmid) {
+                if (trim((string) ($data['groupname'][$cmid] ?? '')) === '') {
+                    $errors["groupname[$cmid]"] = get_string('error_groupname', 'local_quizimport');
+                }
+            }
+        }
+        // Over the site's limit, only those who may make large imports can go ahead.
+        $limit = (int) $this->_customdata['large'];
+        if ($ticked && $limit > 0 && !$can['large']) {
+            $mode = local_quizimport_mode($can, $data['mode'] ?? null);
+            $questions = ($this->_customdata['total'])($ticked, $mode);
+            if ($questions > $limit) {
+                $errors['quizzes[' . $ticked[0] . ']'] = get_string('error_large', 'local_quizimport', (object) [
+                    'questions' => format_float($questions, 0),
+                    'limit' => format_float($limit, 0),
+                ]);
             }
         }
         return $errors;

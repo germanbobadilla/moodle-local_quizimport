@@ -81,6 +81,93 @@ function local_quizimport_can_import(context $context, ?int $userid = null): boo
 }
 
 /**
+ * The settings with the roles that may use each feature, and their default roles (archetypes).
+ * Each goes with the capability of the same feature, see local_quizimport_permissions().
+ *
+ * @return array setting name => default archetypes
+ */
+function local_quizimport_feature_settings(): array {
+    return [
+        'wholecategoryroles' => ['manager'],
+        'chooseroles' => ['editingteacher', 'manager'],
+        'renameroles' => ['editingteacher', 'manager'],
+        'copyroles' => ['editingteacher', 'manager'],
+        'largeroles' => ['editingteacher', 'manager'],
+    ];
+}
+
+/**
+ * Whether the user has one of the roles a feature setting lists, in the course or above it.
+ *
+ * @param string $setting One of local_quizimport_feature_settings().
+ * @param context $context A course context.
+ * @param int $userid
+ * @return bool True when the setting lists no roles: the capability alone decides.
+ */
+function local_quizimport_has_feature_role(string $setting, context $context, int $userid): bool {
+    $roles = array_filter(array_map('intval', explode(',', (string) get_config('local_quizimport', $setting))));
+    if (!$roles) {
+        return true;
+    }
+    $userroles = array_map(fn($ra) => (int) $ra->roleid, get_user_roles($context, $userid, true));
+    return (bool) array_intersect($roles, $userroles);
+}
+
+/**
+ * What the user may do when importing into this course, besides importing. Each feature needs
+ * its capability and one of the roles its setting lists (any role, when it lists none). Site
+ * administrators may do everything.
+ *
+ * - whole: bring whole categories (otherwise only the questions the quizzes use)
+ * - choose: choose what to bring on each import (needs whole too: with only one option there is
+ *   nothing to choose)
+ * - rename: change the name of each quiz's category
+ * - copy: import a quiz already in the course as a separate copy
+ * - large: import more questions than the site's large-import limit
+ *
+ * @param context $context A course context.
+ * @param int|null $userid Defaults to the current user.
+ * @return bool[] Keyed as above.
+ */
+function local_quizimport_permissions(context $context, ?int $userid = null): array {
+    global $USER;
+    $userid = $userid ?? (int) $USER->id;
+    $admin = is_siteadmin($userid);
+    $may = fn(string $capability, string $setting): bool => $admin
+        || (has_capability('local/quizimport:' . $capability, $context, $userid)
+            && local_quizimport_has_feature_role($setting, $context, $userid));
+    $whole = $may('wholecategories', 'wholecategoryroles');
+    return [
+        'whole' => $whole,
+        'choose' => $whole && $may('choosemode', 'chooseroles'),
+        'rename' => $may('renamecategory', 'renameroles'),
+        'copy' => $may('importcopy', 'copyroles'),
+        'large' => $may('largeimport', 'largeroles'),
+    ];
+}
+
+/**
+ * The mode an import uses: the one asked for when the user may choose, otherwise the site's
+ * default, and only the questions the quizzes use for users who may not bring whole categories.
+ *
+ * @param bool[] $permissions From local_quizimport_permissions().
+ * @param string|null $asked The mode the user asked for, if any.
+ * @return string importer::MODE_EXACT or importer::MODE_ALL
+ */
+function local_quizimport_mode(array $permissions, ?string $asked = null): string {
+    $exact = \local_quizimport\local\importer::MODE_EXACT;
+    $all = \local_quizimport\local\importer::MODE_ALL;
+    if (!$permissions['whole']) {
+        return $exact;
+    }
+    if ($permissions['choose'] && in_array($asked, [$exact, $all], true)) {
+        return $asked;
+    }
+    $default = get_config('local_quizimport', 'defaultmode');
+    return in_array($default, [$exact, $all], true) ? $default : $exact;
+}
+
+/**
  * Who backup and restore run as: the importer when they have Moodle's own permissions for it,
  * otherwise (access given by role, see local_quizimport_can_import()) the main site administrator.
  *

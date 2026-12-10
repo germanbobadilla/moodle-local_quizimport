@@ -106,8 +106,10 @@ if (!$sourceid || !isset($sources[$sourceid])) {
 
 // Step 2: choose the quizzes and what to bring.
 $source = get_course($sourceid);
-$defaultmode = get_config('local_quizimport', 'defaultmode') ?: importer::MODE_EXACT;
-$allowchoice = (bool) get_config('local_quizimport', 'allowteacherchoice');
+// What this user may do: bring whole categories, choose, rename, import copies, go over the limit.
+$can = local_quizimport_permissions($context);
+$defaultmode = local_quizimport_mode($can);
+$largelimit = (int) get_config('local_quizimport', 'largeimport');
 
 $quizzes = [];
 $plans = [];
@@ -150,18 +152,22 @@ foreach ($quizzes as $cmid => $quiz) {
 $formurl = new moodle_url($url, ['source' => $source->id]);
 // The guided tour matches this page by its URL (pattern "?%source=%").
 $PAGE->set_url($formurl);
-$form = new select_quizzes($formurl, ['quizzes' => $quizzes, 'allowchoice' => $allowchoice, 'defaultmode' => $defaultmode,
-    'groupdefaults' => $groupdefaults]);
+$form = new select_quizzes($formurl, ['quizzes' => $quizzes, 'can' => $can, 'defaultmode' => $defaultmode,
+    'groupdefaults' => $groupdefaults, 'large' => $largelimit,
+    'total' => fn(array $cmids, string $mode): int =>
+        quiz_inspector::total(array_map(fn($cmid) => $plans[$cmid][$mode], $cmids))->questions]);
 $form->set_data(['id' => $course->id, 'source' => $source->id]);
 if ($form->is_cancelled()) {
     redirect($url);
 }
 
 if ($data = $form->get_data()) {
-    // The teacher's choice counts only when the site allows it.
-    $mode = $allowchoice && in_array($data->mode, [importer::MODE_EXACT, importer::MODE_ALL]) ? $data->mode : $defaultmode;
+    // The teacher's choice counts only when they may choose.
+    $mode = local_quizimport_mode($can, $data->mode ?? null);
+    // Quizzes already here come again only for those who may import separate copies.
     $cmids = array_keys(array_filter($data->quizzes,
-        fn($checked, $cmid) => $checked && isset($quizzes[$cmid]), ARRAY_FILTER_USE_BOTH));
+        fn($checked, $cmid) => $checked && isset($quizzes[$cmid]) && ($can['copy'] || $quizzes[$cmid]->existing === null),
+        ARRAY_FILTER_USE_BOTH));
 
     // Run it in the background and come back here, where the import is listed.
     $total = quiz_inspector::total(array_map(fn($cmid) => $plans[$cmid][$mode], $cmids));
@@ -171,7 +177,8 @@ if ($data = $form->get_data()) {
     // The name of the category each quiz's questions go into.
     $groups = [];
     foreach ($cmids as $cmid) {
-        $groups[$cmid] = core_text::substr(trim($data->groupname[$cmid]), 0, 255);
+        $name = $can['rename'] ? trim((string) ($data->groupname[$cmid] ?? '')) : '';
+        $groups[$cmid] = core_text::substr($name !== '' ? $name : $groupdefaults[$cmid], 0, 255);
     }
     // Each quiz's questions go in a category of its own: count those, not the source's.
     $total->categories = max($total->categories, count(array_unique($groups)));
@@ -185,8 +192,8 @@ if ($data = $form->get_data()) {
 
 // Live total on the form. Each quiz's plan in both modes, and the size of each category, so the
 // script can count shared categories once, like quiz_inspector::total().
-$payload = ['quizzes' => [], 'sizes' => [], 'large' => (int) get_config('local_quizimport', 'largeimport'),
-    'mode' => $defaultmode,
+$payload = ['quizzes' => [], 'sizes' => [], 'large' => $largelimit, 'canlarge' => $can['large'],
+    'mode' => $defaultmode, 'groupdefaults' => $groupdefaults,
     'rate' => jobs::seconds_per_question(), 'perquiz' => jobs::SECONDS_PER_QUIZ, 'wait' => jobs::CRON_WAIT,
     'strings' => [
         'time' => get_string('estimate', 'local_quizimport', '{t}'),
@@ -197,6 +204,8 @@ $payload = ['quizzes' => [], 'sizes' => [], 'large' => (int) get_config('local_q
         'summary' => get_string('summary', 'local_quizimport', (object) ['questions' => '{q}', 'categories' => '{c}']),
         'large' => get_string('large', 'local_quizimport', '{q}'),
         'largeall' => get_string('large_all', 'local_quizimport'),
+        'largeblocked' => get_string('large_blocked', 'local_quizimport', (object) ['questions' => '{q}',
+            'limit' => format_float($largelimit, 0)]),
     ]];
 $allcategories = [];
 foreach ($plans as $cmid => $modes) {
@@ -253,14 +262,18 @@ $PAGE->requires->js_amd_inline('
             Object.keys(data.quizzes).forEach(function(cmid) {
                 var tick = document.getElementById("id_quizzes_" + cmid);
                 var name = document.getElementById("id_groupname_" + cmid);
-                if (tick && tick.checked && name && name.value.trim() !== "") {
-                    names[name.value.trim().toLowerCase()] = true;
+                // Without the permission to rename, the box is fixed text: use the proposed name.
+                var value = name ? name.value.trim() : (data.groupdefaults[cmid] || "");
+                if (tick && tick.checked && value !== "") {
+                    names[value.toLowerCase()] = true;
                 }
             });
             var count = Object.keys(names).length || Object.keys(categories).length;
             var text = data.strings.summary.replace("{q}", q).replace("{c}", count);
             var large = data.large && questions > data.large;
-            box.className = "local-quizimport-summary alert mt-3 " + (large ? "alert-warning" : "alert-info");
+            var blocked = large && !data.canlarge;
+            box.className = "local-quizimport-summary alert mt-3 "
+                + (blocked ? "alert-danger" : (large ? "alert-warning" : "alert-info"));
             box.textContent = "";
             // Same estimate as jobs::estimate(), plus the wait for cron.
             var seconds = Math.ceil(quizzes * data.perquiz + questions * data.rate) + data.wait;
@@ -268,7 +281,9 @@ $PAGE->requires->js_amd_inline('
             var time = seconds < 60 ? data.strings.lessthanminute
                 : (minutes === 1 ? data.strings.oneminute : data.strings.minutes.replace("{m}", minutes));
             var lines = [text, data.strings.time.replace("{t}", time)];
-            if (large) {
+            if (blocked) {
+                lines.push(data.strings.largeblocked.replace("{q}", q));
+            } else if (large) {
                 lines.push(data.strings.large.replace("{q}", q));
                 if (mode === "all") {
                     lines.push(data.strings.largeall);

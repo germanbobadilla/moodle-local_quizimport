@@ -141,7 +141,7 @@ if (has_capability('moodle/site:config', context_system::instance())) {
     $settingsurl = new moodle_url('/admin/settings.php', ['section' => 'local_quizimport']);
     echo html_writer::tag('p', $str('admin_intro', $settingsurl->out()));
     echo html_writer::alist([$str('admin_enabled'), $str('admin_roles'), $str('admin_mode'), $str('admin_group'),
-        $str('admin_choice'), $str('admin_large')]);
+        $str('admin_large'), $str('admin_permissions')]);
 }
 
 echo html_writer::div($startbutton, 'mt-4');

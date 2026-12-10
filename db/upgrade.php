@@ -96,5 +96,17 @@ function xmldb_local_quizimport_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026110306, 'local', 'quizimport');
     }
 
+    if ($oldversion < 2026121000) {
+        // The setting "Teachers choose what to bring" is now the permission local/quizimport:choosemode.
+        unset_config('allowteacherchoice', 'local_quizimport');
+        upgrade_plugin_savepoint(true, 2026121000, 'local', 'quizimport');
+    }
+
+    if ($oldversion < 2026121001) {
+        // The checkbox that gave whole categories to the import roles is now a list of roles.
+        unset_config('rolewholecategories', 'local_quizimport');
+        upgrade_plugin_savepoint(true, 2026121001, 'local', 'quizimport');
+    }
+
     return true;
 }
