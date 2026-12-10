@@ -55,6 +55,12 @@ class importer {
     /** Bring every question in each category the quiz uses. */
     public const MODE_ALL = 'all';
 
+    /** "Whole categories" groups each quiz's categories in a new category named after the quiz. */
+    public const GROUP_QUIZNAME = 'quizname';
+
+    /** ... or named from the site's numbered pattern, e.g. "Week 3". */
+    public const GROUP_PATTERN = 'pattern';
+
     /** @var \stdClass The course the quizzes are imported into. */
     protected \stdClass $course;
 
@@ -104,11 +110,13 @@ class importer {
      * @param int $sourcecmid The quiz's course module id in the source course.
      * @param bool $separate Import it as a separate copy: every question is copied, under a new
      *     category named after the quiz, even when the course has it already.
+     * @param string|null $group Put the quiz's questions in a category with this name, arranged as in
+     *     the source (see import_flat()).
      * @return \stdClass name, sourcecmid, cmid (the new quiz), categories, questions, reused
      *     (questions already in the course that the copy uses), added (copied through XML),
      *     removed (left out after the restore), separate, warnings (string[])
      */
-    public function import_quiz(int $sourcecmid, bool $separate = false): \stdClass {
+    public function import_quiz(int $sourcecmid, bool $separate = false, ?string $group = null): \stdClass {
         global $CFG, $DB;
         require_once($CFG->libdir . '/questionlib.php');
 
@@ -127,7 +135,7 @@ class importer {
         $this->separate = $separate;
         $this->local = [];
         $this->freshroots = [];
-        $this->freshname = get_string('separatecategory', 'local_quizimport', (object) [
+        $this->freshname = $group ?? get_string('separatecategory', 'local_quizimport', (object) [
             'name' => $sourcecm->name,
             'date' => userdate(time(), get_string('strftimedatefullshort', 'langconfig')),
         ]);
@@ -135,6 +143,9 @@ class importer {
         $warnings = [];
         $newcmid = $this->copy_activity($sourcecm->id, $sourcecontext->id, $warnings);
         $quizcontextid = context_module::instance($newcmid)->id;
+        if ($group !== null) {
+            return $this->import_flat($sourcecm, $sourcecontext->id, $sourceslots, $plan, $newcmid, $group, $warnings);
+        }
         $added = $this->localise($quizcontextid, $warnings);
         if (!$separate) {
             $this->reuse_existing($quizcontextid);
@@ -179,7 +190,7 @@ class importer {
             "SELECT qbe.id, qbe.questioncategoryid
                FROM {question_bank_entries} qbe
                JOIN {question_categories} qc ON qc.id = qbe.questioncategoryid
-              WHERE qbe.id > :since AND qc.contextid $ctxsql",
+              WHERE qbe.id > :since AND qc.contextid $ctxsql AND " . quiz_inspector::TOP_LEVEL,
             ['since' => $since->entry] + $ctxparams
         );
         // A category that comes whole keeps its new questions, except duplicates of one already in
@@ -216,9 +227,10 @@ class importer {
             $this->delete_entry((int) $entry->id);
             $removed++;
         }
+        $removed += $this->delete_orphan_parts($since->entry, $contextids);
         $this->delete_empty_categories($since->category, $contextids, array_values($map));
         $this->delete_empty_question_banks($since->cm);
-        if ($separate) {
+        if ($separate || $group !== null) {
             $this->gather_under_fresh_roots($contextids, $quizcontextid);
         }
 
@@ -235,10 +247,7 @@ class importer {
             $categoryid = (int) $DB->get_field('question_bank_entries', 'questioncategoryid', ['id' => $id]);
             return !isset($completetargets[$categoryid]);
         }));
-        if ($completetargets) {
-            [$insql, $params] = $DB->get_in_or_equal(array_keys($completetargets));
-            $questions += $DB->count_records_select('question_bank_entries', "questioncategoryid $insql", $params);
-        }
+        $questions += quiz_inspector::count_questions(array_keys($completetargets));
 
         return (object) [
             'name' => format_string($sourcecm->name),
@@ -252,6 +261,291 @@ class importer {
             'removed' => $removed,
             'warnings' => array_values(array_unique($warnings)),
         ];
+    }
+
+    /**
+     * The quiz's questions under the quiz's own category name, arranged as in the source, with the
+     * top of that arrangement renamed $group. In "all" mode every question of the categories the
+     * quiz uses comes; in "exact" mode only the questions its fixed slots use, plus the whole
+     * categories its random slots draw from.
+     *
+     * The top is the nearest category containing everything the quiz uses: for a quiz that uses
+     * one category, that category becomes $group; for a quiz that uses "Default" and its
+     * subcategory "Garbage", $group holds Default's questions and Garbage sits inside it; for a quiz
+     * that uses sibling categories A and B, $group holds A and B. Categories in between keep their
+     * names. Nothing outside what the quiz uses is copied.
+     *
+     * - $group sits inside the bank's default category ("Default for ..."); if it exists already it
+     *   is used, and each category gets only the questions it doesn't have yet, so quizzes given the
+     *   same name share it.
+     * - Questions a fixed slot uses come even when hidden in the source, and are visible here.
+     * - Questions in the quiz's own bank (5.x) stay with the copied quiz, as the restore made them.
+     *
+     * Everything else the restore created is then removed, as in import_quiz().
+     *
+     * @param \stdClass $sourcecm
+     * @param int $sourcecontextid
+     * @param array $sourceslots quiz_inspector::slots() of the source quiz.
+     * @param \stdClass $plan quiz_inspector::plan() of the source quiz, in the import's mode.
+     * @param int $newcmid The copied quiz.
+     * @param string $group Name of the quiz's category.
+     * @param string[] $warnings
+     * @return \stdClass As import_quiz().
+     */
+    protected function import_flat(\stdClass $sourcecm, int $sourcecontextid, array $sourceslots, \stdClass $plan,
+            int $newcmid, string $group, array $warnings): \stdClass {
+        global $DB;
+        $since = $this->since;
+        $quizcontextid = context_module::instance($newcmid)->id;
+        $contextids = $this->course_contextids();
+        $contextof = fn(int $categoryid) => (int) $DB->get_field('question_categories', 'contextid', ['id' => $categoryid]);
+
+        // The categories that come, without the source quiz's own bank (restored with the quiz):
+        // those that come whole, and (exact mode) those holding the questions fixed slots use.
+        $fixedcategories = array_map(fn($f) => (int) $f->categoryid, $sourceslots['fixed']);
+        $categories = array_values(array_filter(array_unique(array_merge($plan->complete, $fixedcategories)),
+            fn($id) => $contextof($id) !== $sourcecontextid));
+        $whole = array_fill_keys($plan->complete, true);
+        // Where each source category's questions go: the nearest category containing everything
+        // the quiz uses becomes $group, and the categories below it keep their names and places.
+        $destination = [];
+        $flat = null;
+        if ($categories) {
+            $ancestors = function(int $id) use ($DB): array {
+                $chain = [];
+                $category = $DB->get_record('question_categories', ['id' => $id]);
+                while ($category) {
+                    $chain[] = (int) $category->id;
+                    $category = $category->parent ? $DB->get_record('question_categories', ['id' => $category->parent]) : null;
+                }
+                return $chain;
+            };
+            $common = null;
+            foreach ($categories as $id) {
+                $chain = $ancestors($id);
+                $common = $common === null ? $chain : array_values(array_intersect($common, $chain));
+            }
+            $root = $common[0];
+
+            $bank = $this->local_bank($contextof($categories[0]));
+            $parent = $this->default_category($bank);
+            $name = \core_text::substr($group, 0, 255);
+            $flat = $this->separate ? null : $DB->get_record('question_categories',
+                ['contextid' => $bank, 'parent' => $parent->id, 'name' => $name], '*', IGNORE_MULTIPLE);
+            $flat = $flat ?: $this->create_category((object) ['name' => $name, 'info' => '', 'infoformat' => FORMAT_HTML,
+                'contextid' => $bank, 'parent' => $parent->id, 'sortorder' => 999], make_unique_id_code());
+            $destination[$root] = (int) $flat->id;
+
+            $mirror = function(int $id) use (&$mirror, &$destination, $bank, $DB): int {
+                if (isset($destination[$id])) {
+                    return $destination[$id];
+                }
+                $source = $DB->get_record('question_categories', ['id' => $id], '*', MUST_EXIST);
+                $parent = $mirror((int) $source->parent);
+                $existing = $this->separate ? null
+                    : $DB->get_record('question_categories', ['parent' => $parent, 'name' => $source->name], '*', IGNORE_MULTIPLE);
+                $category = $existing ?: $this->create_category((object) ['name' => $source->name, 'info' => $source->info,
+                    'infoformat' => $source->infoformat, 'contextid' => $bank, 'parent' => $parent,
+                    'sortorder' => $source->sortorder], $source->stamp);
+                return $destination[$id] = (int) $category->id;
+            };
+            foreach ($categories as $id) {
+                $mirror($id);
+            }
+        }
+
+        // Copy into each destination what it doesn't hold yet. Questions a fixed slot uses come even
+        // if hidden in the source (deleted from the bank while still in use), and are visible here.
+        $used = array_map(fn($f) => (int) $f->entryid, $sourceslots['fixed']);
+        $map = [];
+        $copied = [];
+        $added = 0;
+        $reused = 0;
+        foreach ($categories as $id) {
+            $target = $destination[$id];
+            $present = [];
+            foreach ($this->questions_in($target, false) as $question) {
+                // What this import's restore just put there doesn't count: it is removed below.
+                $entry = (int) $question->entryid;
+                if ($entry > $since->entry && !isset($copied[$entry])) {
+                    continue;
+                }
+                $present[$question->stamp] = $entry;
+                $present[self::question_key($question)] = $entry;
+            }
+            $missing = [];
+            foreach ($this->questions_in($id, true, $used) as $question) {
+                $entry = (int) $question->entryid;
+                if (!isset($whole[$id]) && !in_array($entry, $used)) {
+                    // Exact mode: from this category, only the questions the quiz uses.
+                    continue;
+                }
+                $found = $present[$question->stamp] ?? $present[self::question_key($question)] ?? null;
+                if ($found) {
+                    $map[$entry] = $found;
+                    if (in_array($entry, $used)) {
+                        $this->show_entry($found);
+                    }
+                    $reused += $found <= $since->entry ? 1 : 0;
+                } else {
+                    $missing[$entry] = $question;
+                }
+            }
+            if (!$missing) {
+                continue;
+            }
+            $taken = $DB->get_fieldset_select('question_bank_entries', 'idnumber',
+                'questioncategoryid = ? AND idnumber IS NOT NULL', [$target]);
+            foreach ($missing as $question) {
+                if ($question->idnumber !== null && in_array($question->idnumber, $taken)) {
+                    $question->idnumber = null;
+                }
+            }
+            $newids = xml_copier::copy(array_values($missing), $target, $this->course);
+            if ($newids === null || count($newids) !== count($missing)) {
+                $warnings[] = get_string('warning_xmlcopy', 'local_quizimport',
+                    format_string($DB->get_field('question_categories', 'name', ['id' => $id])));
+            }
+            foreach (array_keys($missing) as $i => $sourceentry) {
+                if (!isset($newids[$i])) {
+                    continue;
+                }
+                $newentry = (int) $DB->get_field('question_versions', 'questionbankentryid', ['questionid' => $newids[$i]]);
+                $map[$sourceentry] = $newentry;
+                $copied[$newentry] = true;
+                $added++;
+            }
+        }
+
+        // Point the copied quiz at them.
+        $refs = $DB->get_records_sql(
+            "SELECT s.slot, qr.id
+               FROM {question_references} qr
+               JOIN {quiz_slots} s ON s.id = qr.itemid
+              WHERE qr.usingcontextid = ? AND qr.component = 'mod_quiz' AND qr.questionarea = 'slot'",
+            [$quizcontextid]);
+        foreach ($sourceslots['fixed'] as $slot => $fixed) {
+            if ($contextof((int) $fixed->categoryid) === $sourcecontextid || !isset($refs[$slot])) {
+                continue;
+            }
+            if (isset($map[(int) $fixed->entryid])) {
+                $DB->update_record('question_references',
+                    (object) ['id' => $refs[$slot]->id, 'questionbankentryid' => $map[(int) $fixed->entryid], 'version' => null]);
+            }
+        }
+        $sets = $DB->get_records_sql(
+            "SELECT s.slot, qsr.id, qsr.filtercondition
+               FROM {question_set_references} qsr
+               JOIN {quiz_slots} s ON s.id = qsr.itemid
+              WHERE qsr.usingcontextid = ? AND qsr.component = 'mod_quiz' AND qsr.questionarea = 'slot'",
+            [$quizcontextid]);
+        foreach ($sourceslots['random'] as $slot => $random) {
+            if (!isset($sets[$slot], $destination[$random->categoryid])) {
+                continue;
+            }
+            $target = $destination[$random->categoryid];
+            $filter = json_decode($sets[$slot]->filtercondition, true);
+            if (!isset($filter['filter'])) {
+                $filter = \core_question\question_reference_manager::convert_legacy_set_reference_filter_condition($filter);
+            }
+            $filter['filter']['category']['values'] = [$target];
+            $filter['cat'] = $target . ',' . $contextof($target);
+            $DB->update_record('question_set_references', (object) ['id' => $sets[$slot]->id,
+                'questionscontextid' => $contextof($target), 'filtercondition' => json_encode($filter)]);
+        }
+
+        // Remove what the restore created: everything new outside the copied quiz's own bank,
+        // except the questions copied above. A bank may have been created since the start.
+        $contextids = $this->course_contextids();
+        [$ctxsql, $ctxparams] = $DB->get_in_or_equal(array_diff($contextids, [$quizcontextid]), SQL_PARAMS_NAMED);
+        $newentries = $DB->get_fieldset_sql(
+            "SELECT qbe.id
+               FROM {question_bank_entries} qbe
+               JOIN {question_categories} qc ON qc.id = qbe.questioncategoryid
+              WHERE qbe.id > :since AND qc.contextid $ctxsql AND " . quiz_inspector::TOP_LEVEL,
+            ['since' => $since->entry] + $ctxparams);
+        $removed = 0;
+        foreach ($newentries as $entryid) {
+            if (!isset($copied[(int) $entryid])) {
+                $this->delete_entry((int) $entryid);
+                $removed++;
+            }
+        }
+        $removed += $this->delete_orphan_parts($since->entry, $contextids);
+        $keep = array_values($destination);
+        if ($flat) {
+            $keep[] = (int) $flat->id;
+        }
+        $this->delete_empty_categories($since->category, $contextids, $keep);
+        $this->delete_empty_question_banks($since->cm);
+
+        $quizid = (int) $DB->get_field('course_modules', 'instance', ['id' => $newcmid]);
+        \mod_quiz\quiz_settings::create($quizid)->get_grade_calculator()->recompute_quiz_sumgrades();
+
+        // The copied quiz's own bank (5.x) counts too.
+        $own = $DB->get_fieldset_select('question_categories', 'id', 'contextid = ?', [$quizcontextid]);
+        return (object) [
+            'name' => format_string($sourcecm->name),
+            'sourcecmid' => (int) $sourcecm->id,
+            'cmid' => $newcmid,
+            'categories' => count(array_unique($keep)),
+            'questions' => count(array_unique($map)) + quiz_inspector::count_questions($own),
+            'reused' => $reused,
+            'separate' => $this->separate,
+            'group' => $group,
+            'added' => $added,
+            'removed' => $removed,
+            'warnings' => array_values(array_unique($warnings)),
+        ];
+    }
+
+    /**
+     * The bank's default category, "Default for <course or bank>", where imported quizzes' categories
+     * go. Moodle treats the first category below the top as the default, so when a course has lost
+     * it, it is made again, first, with Moodle's own name and description.
+     *
+     * @param int $contextid The bank's context.
+     * @return \stdClass
+     */
+    protected function default_category(int $contextid): \stdClass {
+        global $DB;
+        $top = question_get_top_category($contextid, true);
+        $contextname = \context::instance_by_id($contextid)->get_context_name(false, true);
+        $name = shorten_text(get_string('defaultfor', 'question', $contextname), 255);
+        $default = $DB->get_record('question_categories', ['contextid' => $contextid, 'parent' => $top->id, 'name' => $name],
+            '*', IGNORE_MULTIPLE);
+        if (!$default) {
+            // Named after an earlier name of the course or bank: any "Default for ..." at the top.
+            $prefix = $DB->sql_like_escape(get_string('defaultfor', 'question', '')) . '%';
+            $default = $DB->get_records_select('question_categories',
+                'contextid = ? AND parent = ? AND ' . $DB->sql_like('name', '?'), [$contextid, $top->id, $prefix],
+                'sortorder, id', '*', 0, 1);
+            $default = $default ? reset($default) : null;
+        }
+        return $default ?: $this->create_category((object) [
+            'name' => $name,
+            'info' => get_string('defaultinfofor', 'question', $contextname),
+            'infoformat' => FORMAT_HTML,
+            'contextid' => $contextid,
+            'parent' => $top->id,
+            'sortorder' => 0,
+        ], make_unique_id_code());
+    }
+
+    /**
+     * Make the latest version of a question visible in the bank. Questions deleted from a bank while
+     * a quiz still uses them are only hidden; an imported quiz's questions should show.
+     *
+     * @param int $entryid
+     */
+    protected function show_entry(int $entryid): void {
+        global $DB;
+        $latest = $DB->get_field_sql("SELECT id FROM {question_versions} WHERE questionbankentryid = ? ORDER BY version DESC",
+            [$entryid], IGNORE_MULTIPLE);
+        if ($latest) {
+            $DB->set_field('question_versions', 'status',
+                \core_question\local\bank\question_version_status::QUESTION_STATUS_READY, ['id' => $latest]);
+        }
     }
 
     /**
@@ -533,8 +827,8 @@ class importer {
         }
         $map = [];
         $missing = [];
-        foreach ($this->questions_in($sourceid, true) as $question) {
-            $entry = (int) $DB->get_field('question_versions', 'questionbankentryid', ['questionid' => $question->id]);
+        foreach ($this->questions_in($sourceid, true, $entryids) as $question) {
+            $entry = (int) $question->entryid;
             if (!in_array($entry, $entryids)) {
                 continue;
             }
@@ -616,27 +910,34 @@ class importer {
      *
      * @param int $categoryid
      * @param bool $latestonly Only the latest version of each question, skipping hidden ones.
+     * @param int[] $used Entries a quiz uses: these come even when hidden in the source (deleted
+     *     from the bank while still in use), and the copy is visible.
      * @return \stdClass[]
      */
-    protected function questions_in(int $categoryid, bool $latestonly): array {
+    protected function questions_in(int $categoryid, bool $latestonly, array $used = []): array {
         global $DB;
-        $sql = "SELECT q.*, qv.status, qbe.idnumber, qbe.questioncategoryid AS category, qc.contextid
+        $sql = "SELECT q.*, qv.status, qbe.id AS entryid, qbe.idnumber, qbe.questioncategoryid AS category, qc.contextid
                   FROM {question} q
                   JOIN {question_versions} qv ON qv.questionid = q.id
                   JOIN {question_bank_entries} qbe ON qbe.id = qv.questionbankentryid
                   JOIN {question_categories} qc ON qc.id = qbe.questioncategoryid
                  WHERE qc.id = :categoryid AND q.parent = 0";
+        $hidden = \core_question\local\bank\question_version_status::QUESTION_STATUS_HIDDEN;
         if ($latestonly) {
-            $sql .= " AND qv.status <> :hidden
-                      AND qv.version = (SELECT MAX(v2.version) FROM {question_versions} v2
+            $sql .= " AND qv.version = (SELECT MAX(v2.version) FROM {question_versions} v2
                                          WHERE v2.questionbankentryid = qv.questionbankentryid)";
         }
-        $questions = $DB->get_records_sql($sql, [
-            'categoryid' => $categoryid,
-            'hidden' => \core_question\local\bank\question_version_status::QUESTION_STATUS_HIDDEN,
-        ]);
+        $questions = $DB->get_records_sql($sql, ['categoryid' => $categoryid]);
         if ($latestonly) {
-            foreach ($questions as $question) {
+            foreach ($questions as $id => $question) {
+                if ($question->status === $hidden) {
+                    if (!in_array((int) $question->entryid, $used)) {
+                        unset($questions[$id]);
+                        continue;
+                    }
+                    // Moodle XML leaves hidden questions out; export it as ready, so the copy shows.
+                    $question->status = \core_question\local\bank\question_version_status::QUESTION_STATUS_READY;
+                }
                 $question->export_process = true;
                 question_bank::get_qtype($question->qtype, false)->get_question_options($question);
             }
@@ -759,6 +1060,16 @@ class importer {
         if ($cached && !$DB->record_exists('question_categories', ['id' => $cached])) {
             unset($this->freshroots[$contextid]);
         }
+        if (!isset($this->freshroots[$contextid]) && !$this->separate) {
+            // A named group ("Week 3") joins a top-level category of the same name if there is one.
+            $top = question_get_top_category($contextid, true);
+            $same = $DB->get_record('question_categories',
+                ['contextid' => $contextid, 'parent' => $top->id, 'name' => \core_text::substr($this->freshname, 0, 255)],
+                'id', IGNORE_MULTIPLE);
+            if ($same) {
+                $this->freshroots[$contextid] = (int) $same->id;
+            }
+        }
         if (!isset($this->freshroots[$contextid])) {
             $top = question_get_top_category($contextid, true);
             $this->freshroots[$contextid] = (int) $this->create_category((object) [
@@ -797,6 +1108,70 @@ class importer {
                 $DB->set_field('question_categories', 'parent', $root, ['id' => $category->id]);
             }
         }
+    }
+
+    /**
+     * Delete cloze parts this import created that their question doesn't list. Moodle 4.5's restore
+     * reuses a cloze question already in the course but still creates new parts under it.
+     *
+     * @param int $sinceentry Entries above this id were created by the import.
+     * @param int[] $contextids The target course's contexts.
+     * @return int How many parts were deleted.
+     */
+    protected function delete_orphan_parts(int $sinceentry, array $contextids): int {
+        global $DB;
+        [$ctxsql, $ctxparams] = $DB->get_in_or_equal($contextids, SQL_PARAMS_NAMED);
+        $parts = $DB->get_records_sql(
+            "SELECT q.id, q.parent, parent.qtype AS parentqtype
+               FROM {question} q
+               JOIN {question_versions} qv ON qv.questionid = q.id
+               JOIN {question_bank_entries} qbe ON qbe.id = qv.questionbankentryid
+               JOIN {question_categories} qc ON qc.id = qbe.questioncategoryid
+          LEFT JOIN {question} parent ON parent.id = q.parent
+              WHERE q.parent > 0 AND qbe.id > :since AND qc.contextid $ctxsql",
+            ['since' => $sinceentry] + $ctxparams
+        );
+        $deleted = 0;
+        foreach ($parts as $part) {
+            $listed = true;
+            if ($part->parentqtype === null) {
+                $listed = false;
+            } else if ($part->parentqtype === 'multianswer') {
+                $sequence = (string) $DB->get_field('question_multianswer', 'sequence', ['question' => $part->parent]);
+                $listed = in_array($part->id, explode(',', $sequence));
+            }
+            if (!$listed) {
+                $this->delete_part($part->id);
+                $deleted++;
+            }
+        }
+        return $deleted;
+    }
+
+    /**
+     * Delete one unlisted cloze part. question_delete_question() won't: it keeps (hides) parts of a
+     * question that a quiz uses. This part was made by the import and its question doesn't list it.
+     *
+     * @param int $questionid
+     */
+    protected function delete_part(int $questionid): void {
+        global $DB;
+        $row = $DB->get_record_sql(
+            "SELECT q.id, q.qtype, qv.id AS versionid, qv.questionbankentryid AS entryid, qc.contextid
+               FROM {question} q
+               JOIN {question_versions} qv ON qv.questionid = q.id
+               JOIN {question_bank_entries} qbe ON qbe.id = qv.questionbankentryid
+               JOIN {question_categories} qc ON qc.id = qbe.questioncategoryid
+              WHERE q.id = ?",
+            [$questionid], IGNORE_MULTIPLE);
+        if (!$row) {
+            return;
+        }
+        question_bank::get_qtype($row->qtype, false)->delete_question($row->id, $row->contextid);
+        $DB->delete_records('question_versions', ['id' => $row->versionid]);
+        $DB->delete_records('question', ['id' => $row->id]);
+        delete_question_bank_entry($row->entryid);
+        question_bank::notify_question_edited($row->id);
     }
 
     /**

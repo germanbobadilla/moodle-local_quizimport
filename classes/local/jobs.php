@@ -61,10 +61,11 @@ class jobs {
      * @param \stdClass $total quiz_inspector::total() for these quizzes in this mode.
      * @param int[] $separate The cmids to import as separate copies (they're already in the course).
      * @param int|null $runasid Run backup and restore as this user instead (role-based access).
+     * @param array $groups cmid => name of the new category its categories go into ("Whole categories").
      * @return \stdClass The job, with its id.
      */
     public static function queue(int $courseid, int $sourcecourseid, int $userid, string $mode, array $cmids,
-            \stdClass $total, array $separate = [], ?int $runasid = null): \stdClass {
+            \stdClass $total, array $separate = [], ?int $runasid = null, array $groups = []): \stdClass {
         global $DB;
         $job = (object) [
             'courseid' => $courseid,
@@ -74,6 +75,7 @@ class jobs {
             'cmids' => json_encode(array_values(array_map('intval', $cmids))),
             'separate' => json_encode(array_values(array_map('intval', $separate))),
             'runasid' => $runasid,
+            'groupnames' => $groups ? json_encode($groups) : null,
             'questions' => $total->questions,
             'categories' => $total->categories,
             'estimate' => self::estimate(count($cmids), $total->questions),
@@ -109,18 +111,22 @@ class jobs {
             return false;
         }
         try {
+            // Keep the start time on $job too: it is saved again, whole, when the import finishes.
+            $job->status = self::RUNNING;
+            $job->timestarted = time();
             $DB->update_record('local_quizimport_jobs', (object) [
-                'id' => $job->id, 'status' => self::RUNNING, 'timestarted' => time(),
+                'id' => $job->id, 'status' => $job->status, 'timestarted' => $job->timestarted,
             ]);
 
             $results = [];
             $cmids = json_decode($job->cmids, true);
             $separate = json_decode((string) $job->separate, true) ?: [];
+            $groups = json_decode((string) ($job->groupnames ?? ''), true) ?: [];
             try {
                 $importer = new importer($job->courseid, $job->runasid ?: $job->userid, $job->mode);
                 foreach ($cmids as $cmid) {
                     try {
-                        $results[] = $importer->import_quiz($cmid, in_array($cmid, $separate));
+                        $results[] = $importer->import_quiz($cmid, in_array($cmid, $separate), $groups[$cmid] ?? null);
                     } catch (\Throwable $e) {
                         $name = $DB->get_field_sql(
                             "SELECT q.name FROM {quiz} q JOIN {course_modules} cm ON cm.instance = q.id WHERE cm.id = ?",

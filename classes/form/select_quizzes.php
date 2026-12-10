@@ -30,6 +30,7 @@ require_once($CFG->libdir . '/formslib.php');
  *   exactquestions, allquestions (from quiz_inspector::plan())
  * - allowchoice: whether the teacher may choose the mode
  * - defaultmode: the site's default mode
+ * - groupdefaults: cmid => the name proposed for that quiz's category ("Whole categories")
  *
  * @package    local_quizimport
  * @copyright  2026 German Bobadilla, MA
@@ -89,6 +90,9 @@ class select_quizzes extends \moodleform {
         $mform->setType('mode', PARAM_ALPHA);
         $mform->addElement('static', 'modehelp', '', \html_writer::div(get_string('mode_help', 'local_quizimport'), 'mt-2'));
 
+        // Each quiz's questions go in a category of its own, named next to the quiz.
+        $this->define_group_names($data);
+
         // Filled in by the page's script as quizzes are ticked; see index.php.
         $mform->addElement('html', \html_writer::div(get_string('summary_none', 'local_quizimport'),
             'local-quizimport-summary alert alert-info mt-3', ['id' => 'local-quizimport-summary', 'aria-live' => 'polite']));
@@ -96,6 +100,24 @@ class select_quizzes extends \moodleform {
         $mform->addElement('static', 'submitnote', '', \html_writer::div(get_string('submit_note', 'local_quizimport'),
             'text-muted small'));
         $this->add_action_buttons(true, get_string('importselected', 'local_quizimport'));
+    }
+
+    /**
+     * A box next to each quiz for the name of the category its questions go into, filled in from
+     * the site setting (the quiz's name, or the next numbered name).
+     *
+     * @param array $data Custom data.
+     */
+    protected function define_group_names(array $data): void {
+        $mform = $this->_form;
+        $mform->addElement('static', 'groupsintro', get_string('groups', 'local_quizimport'),
+            \html_writer::div(get_string('groups_intro', 'local_quizimport'), 'alert alert-secondary mb-0'));
+        foreach ($data['quizzes'] as $cmid => $quiz) {
+            $mform->addElement('text', "groupname[$cmid]", $quiz->name, ['size' => 50, 'maxlength' => 255]);
+            $mform->setType("groupname[$cmid]", PARAM_TEXT);
+            $mform->setDefault("groupname[$cmid]", $data['groupdefaults'][$cmid] ?? $quiz->name);
+            $mform->hideIf("groupname[$cmid]", "quizzes[$cmid]", 'notchecked');
+        }
     }
 
     /**
@@ -111,6 +133,12 @@ class select_quizzes extends \moodleform {
             // Shown under the first quiz: a header can't carry an error.
             $first = array_key_first($this->_customdata['quizzes']);
             $errors["quizzes[$first]"] = get_string('error_noquizzes', 'local_quizimport');
+        }
+        // Each imported quiz needs a name for its category.
+        foreach (array_keys(array_filter($data['quizzes'] ?? [])) as $cmid) {
+            if (trim((string) ($data['groupname'][$cmid] ?? '')) === '') {
+                $errors["groupname[$cmid]"] = get_string('error_groupname', 'local_quizimport');
+            }
         }
         return $errors;
     }

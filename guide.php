@@ -115,7 +115,8 @@ $random = html_writer::div(
     . $squares(15, 15) . html_writer::div($str('random_desc'), 'small text-muted'), 'lqi-card lqi-random');
 echo $step(4, $str('step4_title'),
     html_writer::tag('p', $str('step4')) . $compare . $legend . $random
-    . html_writer::tag('p', $str('step4_total'), ['class' => 'mt-3'])
+    . html_writer::tag('p', $str('step4_group'), ['class' => 'mt-3'])
+    . html_writer::tag('p', $str('step4_total'))
     . $shot('bring', $str('step4_alt'), $str('step4_caption')));
 
 echo $step(5, $str('step5_title'),
@@ -127,7 +128,7 @@ echo $step(6, $str('step6_title'),
 
 // Questions people ask.
 echo html_writer::tag('h2', $str('faq'), ['class' => 'h5 mt-5']);
-foreach (['already', 'separate', 'where', 'random', 'students', 'time', 'who', 'tour'] as $key) {
+foreach (['already', 'separate', 'where', 'organised', 'random', 'students', 'time', 'who', 'tour'] as $key) {
     echo html_writer::tag('details',
         html_writer::tag('summary', $str('faq_' . $key . '_q'))
         . html_writer::div($str('faq_' . $key . '_a'), 'mt-2'),
@@ -139,8 +140,8 @@ if (has_capability('moodle/site:config', context_system::instance())) {
     echo html_writer::tag('h2', $str('admin'), ['class' => 'h5 mt-5']);
     $settingsurl = new moodle_url('/admin/settings.php', ['section' => 'local_quizimport']);
     echo html_writer::tag('p', $str('admin_intro', $settingsurl->out()));
-    echo html_writer::alist([$str('admin_enabled'), $str('admin_roles'), $str('admin_mode'), $str('admin_choice'),
-        $str('admin_large')]);
+    echo html_writer::alist([$str('admin_enabled'), $str('admin_roles'), $str('admin_mode'), $str('admin_group'),
+        $str('admin_choice'), $str('admin_large')]);
 }
 
 echo html_writer::div($startbutton, 'mt-4');

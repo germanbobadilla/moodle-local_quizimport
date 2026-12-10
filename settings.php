@@ -80,6 +80,26 @@ if ($hassiteconfig) {
         PARAM_INT
     ));
 
+    $settings->add(new admin_setting_configselect(
+        'local_quizimport/groupnaming',
+        get_string('settings_groupnaming', 'local_quizimport'),
+        get_string('settings_groupnaming_desc', 'local_quizimport'),
+        importer::GROUP_QUIZNAME,
+        [
+            importer::GROUP_QUIZNAME => get_string('groupnaming_quizname', 'local_quizimport'),
+            importer::GROUP_PATTERN => get_string('groupnaming_pattern', 'local_quizimport'),
+        ]
+    ));
+
+    $settings->add(new admin_setting_configtext(
+        'local_quizimport/grouppattern',
+        get_string('settings_grouppattern', 'local_quizimport'),
+        get_string('settings_grouppattern_desc', 'local_quizimport'),
+        get_string('grouppattern_default', 'local_quizimport'),
+        PARAM_TEXT
+    ));
+    $settings->hide_if('local_quizimport/grouppattern', 'local_quizimport/groupnaming', 'neq', importer::GROUP_PATTERN);
+
     $settings->add(new admin_setting_configcheckbox(
         'local_quizimport/allowteacherchoice',
         get_string('settings_allowteacherchoice', 'local_quizimport'),

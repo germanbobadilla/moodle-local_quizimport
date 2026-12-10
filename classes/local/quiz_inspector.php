@@ -145,11 +145,7 @@ class quiz_inspector {
         // A question already covered by a complete category is not counted twice.
         $entries = array_keys(array_filter($entries, fn($categoryid) => !in_array($categoryid, $complete)));
 
-        $questions = count($entries);
-        if ($complete) {
-            [$insql, $params] = $DB->get_in_or_equal($complete);
-            $questions += $DB->count_records_select('question_bank_entries', "questioncategoryid $insql", $params);
-        }
+        $questions = count($entries) + self::count_questions($complete);
         $categories = array_unique(array_merge($complete, array_map(fn($f) => (int) $f->categoryid, $slots['fixed'])));
 
         return (object) [
@@ -161,6 +157,30 @@ class quiz_inspector {
             'categories' => array_values($categories),
             'questions' => $questions,
         ];
+    }
+
+    /**
+     * SQL condition, on an alias "qbe" for question_bank_entries, for entries that are questions in
+     * their own right. The parts of a cloze (embedded answers) question have entries of their own
+     * in Moodle 4.x, but they belong to their question: never count, compare or delete them alone.
+     */
+    public const TOP_LEVEL = "EXISTS (SELECT 1 FROM {question_versions} tlv JOIN {question} tlq ON tlq.id = tlv.questionid
+                                 WHERE tlv.questionbankentryid = qbe.id AND tlq.parent = 0)";
+
+    /**
+     * How many questions (not cloze parts) are in some categories.
+     *
+     * @param int[] $categoryids
+     * @return int
+     */
+    public static function count_questions(array $categoryids): int {
+        global $DB;
+        if (!$categoryids) {
+            return 0;
+        }
+        [$insql, $params] = $DB->get_in_or_equal(array_values(array_unique($categoryids)));
+        return $DB->count_records_sql(
+            "SELECT COUNT(1) FROM {question_bank_entries} qbe WHERE qbe.questioncategoryid $insql AND " . self::TOP_LEVEL, $params);
     }
 
     /**
@@ -274,11 +294,8 @@ class quiz_inspector {
             $entries += array_combine($plan->entries, $plan->entrycategories) ?: [];
             $categories += array_fill_keys($plan->categories, true);
         }
-        $questions = count(array_filter($entries, fn($categoryid) => !isset($complete[$categoryid])));
-        if ($complete) {
-            [$insql, $params] = $DB->get_in_or_equal(array_keys($complete));
-            $questions += $DB->count_records_select('question_bank_entries', "questioncategoryid $insql", $params);
-        }
+        $questions = count(array_filter($entries, fn($categoryid) => !isset($complete[$categoryid])))
+            + self::count_questions(array_keys($complete));
         return (object) ['questions' => $questions, 'categories' => count($categories)];
     }
 
@@ -296,10 +313,10 @@ class quiz_inspector {
         [$insql, $params] = $DB->get_in_or_equal(array_values(array_unique($categoryids)));
         $sizes = array_fill_keys(array_unique($categoryids), 0);
         $rows = $DB->get_records_sql(
-            "SELECT questioncategoryid, COUNT(1) AS n
-               FROM {question_bank_entries}
-              WHERE questioncategoryid $insql
-           GROUP BY questioncategoryid",
+            "SELECT qbe.questioncategoryid, COUNT(1) AS n
+               FROM {question_bank_entries} qbe
+              WHERE qbe.questioncategoryid $insql AND " . self::TOP_LEVEL . "
+           GROUP BY qbe.questioncategoryid",
             $params
         );
         foreach ($rows as $row) {

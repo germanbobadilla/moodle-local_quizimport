@@ -86,5 +86,15 @@ function xmldb_local_quizimport_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026110305, 'local', 'quizimport');
     }
 
+    if ($oldversion < 2026110306) {
+        // With "Whole categories", each quiz's categories go inside a new, named category.
+        $table = new xmldb_table('local_quizimport_jobs');
+        $field = new xmldb_field('groupnames', XMLDB_TYPE_TEXT, null, null, null, null, null, 'runasid');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_plugin_savepoint(true, 2026110306, 'local', 'quizimport');
+    }
+
     return true;
 }

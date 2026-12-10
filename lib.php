@@ -99,6 +99,48 @@ function local_quizimport_run_as(int $courseid, int $sourcecourseid, int $userid
 }
 
 /**
+ * The site's pattern for numbered category names, e.g. "Week #". Always has one #.
+ *
+ * @return string
+ */
+function local_quizimport_group_pattern(): string {
+    $pattern = trim((string) get_config('local_quizimport', 'grouppattern'));
+    if ($pattern === '') {
+        $pattern = get_string('grouppattern_default', 'local_quizimport');
+    }
+    return strpos($pattern, '#') === false ? $pattern . ' #' : $pattern;
+}
+
+/**
+ * The first number not used yet by a category named with the pattern in this course: 3 when
+ * "Week 1" and "Week 2" exist.
+ *
+ * @param int $courseid
+ * @param string $pattern With one #.
+ * @return int
+ */
+function local_quizimport_next_group_number(int $courseid, string $pattern): int {
+    global $DB;
+    $context = context_course::instance($courseid);
+    $names = $DB->get_fieldset_sql(
+        "SELECT qc.name
+           FROM {question_categories} qc
+           JOIN {context} ctx ON ctx.id = qc.contextid
+          WHERE ctx.id = :ctx OR " . $DB->sql_like('ctx.path', ':path'),
+        ['ctx' => $context->id, 'path' => $context->path . '/%']
+    );
+    [$before, $after] = array_pad(explode('#', $pattern, 2), 2, '');
+    $regex = '/^' . preg_quote($before, '/') . '(\d+)' . preg_quote($after, '/') . '$/u';
+    $max = 0;
+    foreach ($names as $name) {
+        if (preg_match($regex, $name, $m)) {
+            $max = max($max, (int) $m[1]);
+        }
+    }
+    return $max + 1;
+}
+
+/**
  * "New here? Read the step-by-step guide", shown on the import pages.
  *
  * @param int $courseid
@@ -163,8 +205,8 @@ function local_quizimport_jobs_table(int $courseid): string {
                 }
                 $questions += $result->questions;
                 $item = html_writer::link(new moodle_url('/mod/quiz/edit.php', ['cmid' => $result->cmid]), s($result->name))
-                    . ': ' . get_string(empty($result->separate) ? 'quizresult' : 'quizresult_separate',
-                        'local_quizimport', $result);
+                    . ': ' . get_string(!empty($result->group) ? 'quizresult_group'
+                        : (empty($result->separate) ? 'quizresult' : 'quizresult_separate'), 'local_quizimport', $result);
                 if (!empty($result->warnings)) {
                     $item .= html_writer::alist(array_map('s', $result->warnings), ['class' => 'text-warning small']);
                 }

@@ -135,10 +135,23 @@ foreach ($modinfo->get_instances_of('quiz') as $cm) {
     }
 }
 
+// Each quiz's questions go in a category of its own: named after the quiz, or
+// numbered from the site's pattern. Propose the next numbers not used yet in this course.
+$groupnaming = get_config('local_quizimport', 'groupnaming') ?: importer::GROUP_QUIZNAME;
+$grouppattern = local_quizimport_group_pattern();
+$groupdefaults = [];
+$next = local_quizimport_next_group_number($course->id, $grouppattern);
+foreach ($quizzes as $cmid => $quiz) {
+    $groupdefaults[$cmid] = $groupnaming === importer::GROUP_PATTERN
+        ? str_replace('#', (string) $next++, $grouppattern)
+        : $modinfo->get_cm($cmid)->name;
+}
+
 $formurl = new moodle_url($url, ['source' => $source->id]);
 // The guided tour matches this page by its URL (pattern "?%source=%").
 $PAGE->set_url($formurl);
-$form = new select_quizzes($formurl, ['quizzes' => $quizzes, 'allowchoice' => $allowchoice, 'defaultmode' => $defaultmode]);
+$form = new select_quizzes($formurl, ['quizzes' => $quizzes, 'allowchoice' => $allowchoice, 'defaultmode' => $defaultmode,
+    'groupdefaults' => $groupdefaults]);
 $form->set_data(['id' => $course->id, 'source' => $source->id]);
 if ($form->is_cancelled()) {
     redirect($url);
@@ -155,7 +168,14 @@ if ($data = $form->get_data()) {
     // Quizzes already in the course that were ticked anyway come as separate copies.
     $separate = array_values(array_filter($cmids, fn($cmid) => $quizzes[$cmid]->existing !== null));
     $runas = local_quizimport_run_as($course->id, $source->id, $USER->id);
-    $job = jobs::queue($course->id, $source->id, $USER->id, $mode, $cmids, $total, $separate, $runas);
+    // The name of the category each quiz's questions go into.
+    $groups = [];
+    foreach ($cmids as $cmid) {
+        $groups[$cmid] = core_text::substr(trim($data->groupname[$cmid]), 0, 255);
+    }
+    // Each quiz's questions go in a category of its own: count those, not the source's.
+    $total->categories = max($total->categories, count(array_unique($groups)));
+    $job = jobs::queue($course->id, $source->id, $USER->id, $mode, $cmids, $total, $separate, $runas, $groups);
     redirect($url, get_string('queued', 'local_quizimport', (object) [
         'quizzes' => count($cmids),
         'questions' => format_float($total->questions, 0),
@@ -228,7 +248,17 @@ $PAGE->requires->js_amd_inline('
                 }
             });
             var q = number.format(questions);
-            var text = data.strings.summary.replace("{q}", q).replace("{c}", Object.keys(categories).length);
+            // The questions of each quiz go in the category named next to it: count the distinct names.
+            var names = {};
+            Object.keys(data.quizzes).forEach(function(cmid) {
+                var tick = document.getElementById("id_quizzes_" + cmid);
+                var name = document.getElementById("id_groupname_" + cmid);
+                if (tick && tick.checked && name && name.value.trim() !== "") {
+                    names[name.value.trim().toLowerCase()] = true;
+                }
+            });
+            var count = Object.keys(names).length || Object.keys(categories).length;
+            var text = data.strings.summary.replace("{q}", q).replace("{c}", count);
             var large = data.large && questions > data.large;
             box.className = "local-quizimport-summary alert mt-3 " + (large ? "alert-warning" : "alert-info");
             box.textContent = "";
@@ -252,6 +282,7 @@ $PAGE->requires->js_amd_inline('
             });
         };
         form.addEventListener("change", update);
+        form.addEventListener("input", update);
         form.addEventListener("click", function(e) {
             // "Select all/none" changes the boxes without a change event.
             if (e.target.closest("a, button")) {
