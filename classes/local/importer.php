@@ -88,6 +88,9 @@ class importer {
     /** @var \stdClass|null Ids above which rows were created by the current import. */
     protected ?\stdClass $since = null;
 
+    /** @var int|null The current import's copy of the quiz, once the restore made it. */
+    protected ?int $newcmid = null;
+
     /**
      * Set up an import into one course.
      *
@@ -117,6 +120,33 @@ class importer {
      *     removed (left out after the restore), separate, warnings (string[])
      */
     public function import_quiz(int $sourcecmid, bool $separate = false, ?string $group = null): \stdClass {
+        $this->since = null;
+        $this->newcmid = null;
+        try {
+            return $this->import_one($sourcecmid, $separate, $group);
+        } catch (\Throwable $e) {
+            // Nothing of a quiz that failed stays in the course: not its copy, nor its questions.
+            if ($this->since !== null) {
+                try {
+                    $this->discard();
+                } catch (\Throwable $d) {
+                    throw new \moodle_exception('error_notdiscarded', 'local_quizimport', '',
+                        (object) ['error' => $e->getMessage(), 'reason' => $d->getMessage()]);
+                }
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * Import one quiz: see import_quiz(), which removes what this left behind if it failed.
+     *
+     * @param int $sourcecmid
+     * @param bool $separate
+     * @param string|null $group
+     * @return \stdClass As import_quiz().
+     */
+    protected function import_one(int $sourcecmid, bool $separate, ?string $group): \stdClass {
         global $CFG, $DB;
         require_once($CFG->libdir . '/questionlib.php');
 
@@ -641,14 +671,15 @@ class importer {
                 $warnings = array_merge($warnings, $results['warnings'] ?? []);
             }
             $rc->execute_plan();
-
+        } finally {
+            // The copy, even when the restore failed half-way: discard() removes it.
             $newcmid = 0;
             foreach ($rc->get_plan()->get_tasks() as $task) {
                 if ($task instanceof \restore_activity_task && $task->get_old_contextid() == $contextid) {
                     $newcmid = (int) $task->get_moduleid();
                 }
             }
-        } finally {
+            $this->newcmid = $newcmid ?: null;
             $rc->destroy();
             if (empty($CFG->keeptempdirectoriesonbackup)) {
                 fulldelete($basepath);
@@ -1376,7 +1407,54 @@ class importer {
                 [$contextid]
             );
             if (!$hasquestions) {
-                course_delete_module($bank->id);
+                $this->delete_module((int) $bank->id);
+            }
+        }
+    }
+
+    /**
+     * Remove everything the current import of a quiz created, after it failed: the copy of the
+     * quiz, the questions and categories the restore or the copy made, and new empty banks.
+     */
+    protected function discard(): void {
+        global $DB;
+        if ($this->newcmid && $DB->record_exists('course_modules', ['id' => $this->newcmid])) {
+            $this->delete_module($this->newcmid);
+        }
+        $contextids = $this->course_contextids();
+        [$ctxsql, $ctxparams] = $DB->get_in_or_equal($contextids, SQL_PARAMS_NAMED);
+        $entries = $DB->get_fieldset_sql(
+            "SELECT qbe.id
+               FROM {question_bank_entries} qbe
+               JOIN {question_categories} qc ON qc.id = qbe.questioncategoryid
+              WHERE qbe.id > :since AND qc.contextid $ctxsql AND " . quiz_inspector::TOP_LEVEL,
+            ['since' => $this->since->entry] + $ctxparams);
+        foreach ($entries as $entryid) {
+            $this->delete_entry((int) $entryid);
+        }
+        $this->delete_orphan_parts($this->since->entry, $contextids);
+        $this->delete_empty_categories($this->since->category, $contextids, []);
+        $this->delete_empty_question_banks($this->since->cm);
+    }
+
+    /**
+     * Delete an activity the import created, now, without keeping it in the recycle bin: it was
+     * never the teacher's.
+     *
+     * @param int $cmid
+     */
+    protected function delete_module(int $cmid): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/course/lib.php');
+        $bin = $DB->get_manager()->table_exists('tool_recyclebin_course');
+        $before = $bin ? (int) $DB->get_field_sql('SELECT MAX(id) FROM {tool_recyclebin_course}') : 0;
+        course_delete_module($cmid);
+        if ($bin) {
+            $items = $DB->get_records_select('tool_recyclebin_course', 'id > ? AND courseid = ?',
+                [$before, $this->course->id]);
+            $coursebin = new \tool_recyclebin\course_bin($this->course->id);
+            foreach ($items as $item) {
+                $coursebin->delete_item($item);
             }
         }
     }

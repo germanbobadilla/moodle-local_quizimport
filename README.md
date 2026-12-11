@@ -169,6 +169,11 @@ banks), so after the restore the importer:
 3. **Trims:** deletes the questions the restore created that the mode doesn't ask for, then the
    categories and question banks it created that ended up empty.
 
+If a quiz fails to import, everything its import created in the target course is removed: the
+copy of the quiz, its questions and categories, and new empty question banks, without leaving them
+in the recycle bin. The other quizzes of the same import are not affected, and the results say why
+the quiz failed.
+
 Only records the import created, in the target course, are ever deleted. Only one import runs in
 a course at a time; a second one waits a minute and tries again. Each import is logged as a
 "Quizzes imported" event in the target course.

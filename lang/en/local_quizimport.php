@@ -35,6 +35,7 @@ $string['choosecourse'] = 'Choose a course';
 $string['error_groupname'] = 'Enter a name for this quiz\'s category.';
 $string['error_large'] = 'This import would bring {$a->questions} questions, more than the {$a->limit} your site allows. Untick some quizzes or ask a manager to import them.';
 $string['error_noquizzes'] = 'Choose at least one quiz.';
+$string['error_notdiscarded'] = '{$a->error} Part of the copy could not be removed from this course: {$a->reason}';
 $string['error_restore'] = 'The quiz could not be copied: {$a}';
 $string['estimate'] = 'Estimated time: {$a}. The import runs in the background: you can leave the page and you\'ll get a notification when it\'s done.';
 $string['event_quizzesimported'] = 'Quizzes imported';

@@ -244,6 +244,69 @@ final class importer_test extends \advanced_testcase {
         $this->assertEquals(['Imported earlier' => 1, 'Week 4' => 1], $this->target_questions());
     }
 
+    /**
+     * What the target course holds: quizzes, questions, non-top categories, recycle bin items.
+     */
+    protected function target_state(): array {
+        global $DB;
+        $ctx = \context_course::instance($this->target->id);
+        return [
+            'quizzes' => $DB->count_records('quiz', ['course' => $this->target->id]),
+            'modules' => $DB->count_records('course_modules', ['course' => $this->target->id]),
+            'questions' => $DB->count_records_sql("SELECT COUNT(1) FROM {question_bank_entries} qbe
+                JOIN {question_categories} qc ON qc.id = qbe.questioncategoryid WHERE qc.contextid = ?", [$ctx->id]),
+            'categories' => $DB->count_records_select('question_categories', 'contextid = ? AND parent <> 0', [$ctx->id]),
+            'recyclebin' => $DB->count_records('tool_recyclebin_course', ['courseid' => $this->target->id]),
+        ];
+    }
+
+    public function test_failed_import_leaves_nothing_behind(): void {
+        set_config('coursebinenable', 1, 'tool_recyclebin');
+        $q1 = $this->make_quiz('Quiz 1');
+        $q2 = $this->getDataGenerator()->create_module('quiz', ['course' => $this->source->id, 'name' => 'Quiz 2']);
+        quiz_add_quiz_question($this->qa[2]->id, $q2);
+        quiz_add_quiz_question($this->qa[3]->id, $q2);
+
+        // A first import that works stays as it is.
+        $this->import([$q1->cmid], importer::MODE_EXACT, [$q1->cmid => 'Week 1']);
+        $before = $this->target_state();
+        $this->assertSame(1, $before['quizzes']);
+
+        // Fails after the quiz was copied and its questions restored.
+        $failing = new class($this->target->id, get_admin()->id, importer::MODE_EXACT) extends importer {
+            protected function default_category(int $contextid): \stdClass {
+                throw new \moodle_exception('generalexceptionmessage', 'error', '', 'Failed on purpose');
+            }
+        };
+        try {
+            $failing->import_quiz($q2->cmid, false, 'Week 2');
+            $this->fail('The import should have failed');
+        } catch (\moodle_exception $e) {
+            $this->assertStringContainsString('Failed on purpose', $e->getMessage());
+        }
+        $this->assertSame($before, $this->target_state());
+        $this->assertEquals(['A' => 2, 'B' => 3], $this->target_questions());
+    }
+
+    public function test_failure_right_after_restore_leaves_nothing_behind(): void {
+        set_config('coursebinenable', 1, 'tool_recyclebin');
+        $quiz = $this->make_quiz();
+        $before = $this->target_state();
+        $failing = new class($this->target->id, get_admin()->id, importer::MODE_EXACT) extends importer {
+            protected function copy_activity(int $cmid, int $contextid, array &$warnings): int {
+                parent::copy_activity($cmid, $contextid, $warnings);
+                throw new \moodle_exception('error_restore', 'local_quizimport', '', 'on purpose');
+            }
+        };
+        try {
+            $failing->import_quiz($quiz->cmid, false, 'Week 1');
+            $this->fail('The import should have failed');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error_restore', $e->errorcode);
+        }
+        $this->assertSame($before, $this->target_state());
+    }
+
     public function test_no_user_data(): void {
         global $DB;
         $quiz = $this->make_quiz();
