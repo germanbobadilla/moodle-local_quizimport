@@ -309,7 +309,8 @@ class importer {
         // Where each source category's questions go: the nearest category containing everything
         // the quiz uses becomes $group, and the categories below it keep their names and places.
         $destination = [];
-        $flat = null;
+        // Target bank context id => the quiz's category there.
+        $flats = [];
         if ($categories) {
             $ancestors = function(int $id) use ($DB): array {
                 $chain = [];
@@ -320,23 +321,46 @@ class importer {
                 }
                 return $chain;
             };
-            $common = null;
+            // The quiz's category in a target bank: found or made once per import of this quiz, so
+            // two source banks that land in the same target bank (the course and the site bank in
+            // 4.5) share it.
+            $flatin = function(int $bank) use (&$flats, $group, $DB): int {
+                if (!isset($flats[$bank])) {
+                    $parent = $this->default_category($bank);
+                    $name = \core_text::substr($group, 0, 255);
+                    $flat = $this->separate ? null : $DB->get_record('question_categories',
+                        ['contextid' => $bank, 'parent' => $parent->id, 'name' => $name], '*', IGNORE_MULTIPLE);
+                    $flats[$bank] = (int) ($flat ?: $this->create_category((object) ['name' => $name, 'info' => '',
+                        'infoformat' => FORMAT_HTML, 'contextid' => $bank, 'parent' => $parent->id, 'sortorder' => 999],
+                        make_unique_id_code()))->id;
+                }
+                return $flats[$bank];
+            };
+            // Categories from different banks (the course's and the site's, say) have no ancestor in
+            // common: find the top of the arrangement in each source bank on its own.
+            $bysource = [];
             foreach ($categories as $id) {
-                $chain = $ancestors($id);
-                $common = $common === null ? $chain : array_values(array_intersect($common, $chain));
+                $bysource[$contextof($id)][] = $id;
             }
-            $root = $common[0];
+            foreach ($bysource as $sourcebank => $ids) {
+                $flat = $flatin($this->local_bank($sourcebank));
+                $common = null;
+                $chains = [];
+                foreach ($ids as $id) {
+                    $chains[$id] = $ancestors($id);
+                    $common = $common === null ? $chains[$id] : array_values(array_intersect($common, $chains[$id]));
+                }
+                if ($common) {
+                    $destination[$common[0]] = $flat;
+                } else {
+                    // A broken tree: each category's own top goes into the quiz's category.
+                    foreach ($chains as $chain) {
+                        $destination[end($chain)] = $flat;
+                    }
+                }
+            }
 
-            $bank = $this->local_bank($contextof($categories[0]));
-            $parent = $this->default_category($bank);
-            $name = \core_text::substr($group, 0, 255);
-            $flat = $this->separate ? null : $DB->get_record('question_categories',
-                ['contextid' => $bank, 'parent' => $parent->id, 'name' => $name], '*', IGNORE_MULTIPLE);
-            $flat = $flat ?: $this->create_category((object) ['name' => $name, 'info' => '', 'infoformat' => FORMAT_HTML,
-                'contextid' => $bank, 'parent' => $parent->id, 'sortorder' => 999], make_unique_id_code());
-            $destination[$root] = (int) $flat->id;
-
-            $mirror = function(int $id) use (&$mirror, &$destination, $bank, $DB): int {
+            $mirror = function(int $id) use (&$mirror, &$destination, $DB): int {
                 if (isset($destination[$id])) {
                     return $destination[$id];
                 }
@@ -345,14 +369,35 @@ class importer {
                 $existing = $this->separate ? null
                     : $DB->get_record('question_categories', ['parent' => $parent, 'name' => $source->name], '*', IGNORE_MULTIPLE);
                 $category = $existing ?: $this->create_category((object) ['name' => $source->name, 'info' => $source->info,
-                    'infoformat' => $source->infoformat, 'contextid' => $bank, 'parent' => $parent,
-                    'sortorder' => $source->sortorder], $source->stamp);
+                    'infoformat' => $source->infoformat,
+                    'contextid' => $DB->get_field('question_categories', 'contextid', ['id' => $parent]),
+                    'parent' => $parent, 'sortorder' => $source->sortorder], $source->stamp);
                 return $destination[$id] = (int) $category->id;
             };
+            // A category a random slot draws from goes, if the course has it already (same origin,
+            // or same name and questions in common), into that one: it gets only what it lacks.
+            if (!$this->separate) {
+                foreach ($sourceslots['random'] as $random) {
+                    if (in_array($random->categoryid, $categories) && ($match = $this->existing_category($random->categoryid))) {
+                        $destination[$random->categoryid] = $match;
+                    }
+                }
+            }
             foreach ($categories as $id) {
                 $mirror($id);
             }
         }
+
+        // The categories random slots draw from: all their questions must be in them, or the slots
+        // would draw from fewer. Other questions are not copied again when the course has them,
+        // wherever they are (same origin, or same type, name and text).
+        $pools = [];
+        foreach ($sourceslots['random'] as $random) {
+            $ids = $random->includesubcategories ? quiz_inspector::with_descendants($random->categoryid)
+                : [$random->categoryid];
+            $pools += array_fill_keys($ids, true);
+        }
+        $elsewhere = $this->separate ? [] : $this->course_questions();
 
         // Copy into each destination what it doesn't hold yet. Questions a fixed slot uses come even
         // if hidden in the source (deleted from the bank while still in use), and are visible here.
@@ -380,7 +425,11 @@ class importer {
                     // Exact mode: from this category, only the questions the quiz uses.
                     continue;
                 }
-                $found = $present[$question->stamp] ?? $present[self::question_key($question)] ?? null;
+                $key = self::question_key($question);
+                $found = $present[$question->stamp] ?? $present[$key] ?? null;
+                if (!$found && !isset($pools[$id])) {
+                    $found = $elsewhere[$question->stamp] ?? $elsewhere[$key] ?? null;
+                }
                 if ($found) {
                     $map[$entry] = $found;
                     if (in_array($entry, $used)) {
@@ -414,6 +463,10 @@ class importer {
                 $map[$sourceentry] = $newentry;
                 $copied[$newentry] = true;
                 $added++;
+                if (!$this->separate) {
+                    // The same question in another category of this quiz uses this copy.
+                    $elsewhere[self::question_key($missing[$sourceentry])] = $newentry;
+                }
             }
         }
 
@@ -472,10 +525,18 @@ class importer {
             }
         }
         $removed += $this->delete_orphan_parts($since->entry, $contextids);
-        $keep = array_values($destination);
-        if ($flat) {
-            $keep[] = (int) $flat->id;
+        // Keep the categories random slots draw from and those holding the quiz's questions; the ones
+        // made for questions the course already had elsewhere are left empty, and go.
+        $keep = [];
+        foreach ($categories as $id) {
+            if (isset($pools[$id])) {
+                $keep[] = $destination[$id];
+            }
         }
+        foreach (array_unique($map) as $entryid) {
+            $keep[] = (int) $DB->get_field('question_bank_entries', 'questioncategoryid', ['id' => $entryid]);
+        }
+        $keep = array_values(array_unique($keep));
         $this->delete_empty_categories($since->category, $contextids, $keep);
         $this->delete_empty_question_banks($since->cm);
 
@@ -943,6 +1004,70 @@ class importer {
             }
         }
         return $questions;
+    }
+
+    /**
+     * The questions the course had in its shared banks before this import, wherever they are: by
+     * stamp and by type, name and text (latest version), to the entry. When several match, the
+     * oldest entry wins.
+     *
+     * @return array<string, int> Stamp or question_key() => question bank entry id.
+     */
+    protected function course_questions(): array {
+        global $DB;
+        [$ctxsql, $ctxparams] = $DB->get_in_or_equal($this->shared_contextids(), SQL_PARAMS_NAMED);
+        $rows = $DB->get_recordset_sql(
+            "SELECT q.id, q.stamp, q.qtype, q.name, q.questiontext, qbe.id AS entryid
+               FROM {question} q
+               JOIN {question_versions} qv ON qv.questionid = q.id
+               JOIN {question_bank_entries} qbe ON qbe.id = qv.questionbankentryid
+               JOIN {question_categories} qc ON qc.id = qbe.questioncategoryid
+              WHERE qc.contextid $ctxsql AND qbe.id <= :since AND q.parent = 0
+                    AND qv.version = (SELECT MAX(v2.version) FROM {question_versions} v2
+                                       WHERE v2.questionbankentryid = qbe.id)
+           ORDER BY qbe.id DESC",
+            ['since' => $this->since->entry] + $ctxparams
+        );
+        $questions = [];
+        foreach ($rows as $row) {
+            $questions[$row->stamp] = (int) $row->entryid;
+            $questions[self::question_key($row)] = (int) $row->entryid;
+        }
+        $rows->close();
+        return $questions;
+    }
+
+    /**
+     * A category the course had before this import that stands for a source category: same stamp
+     * (it was copied from it), or same name and at least one question in common.
+     *
+     * @param int $sourceid Source category.
+     * @return int|null The course's category.
+     */
+    protected function existing_category(int $sourceid): ?int {
+        global $DB;
+        $source = $DB->get_record('question_categories', ['id' => $sourceid], '*', MUST_EXIST);
+        [$ctxsql, $ctxparams] = $DB->get_in_or_equal($this->shared_contextids(), SQL_PARAMS_NAMED);
+        $candidates = $DB->get_records_select('question_categories',
+            "id <= :since AND parent <> 0 AND contextid $ctxsql AND (stamp = :stamp OR name = :name)",
+            ['since' => $this->since->category, 'stamp' => $source->stamp, 'name' => $source->name] + $ctxparams,
+            'id');
+        if (!$candidates) {
+            return null;
+        }
+        $keys = array_flip(array_map([self::class, 'question_key'], $this->questions_in($sourceid, false)));
+        foreach ($candidates as $candidate) {
+            if ($candidate->stamp === $source->stamp) {
+                return (int) $candidate->id;
+            }
+        }
+        foreach ($candidates as $candidate) {
+            $theirs = array_flip(array_map([self::class, 'question_key'], $this->questions_in((int) $candidate->id, false)));
+            if (array_intersect_key($keys, $theirs)) {
+                return (int) $candidate->id;
+            }
+        }
+        return null;
     }
 
     /**

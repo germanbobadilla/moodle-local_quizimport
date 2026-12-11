@@ -97,6 +97,10 @@ Each quiz's questions go into a new category inside the bank's default category 
   the new category, with their own names.
 * If a category with that name already exists there, it is used, and each category gets only the
   questions it doesn't have.
+* A quiz that uses categories from more than one bank (the course's and the site's, say) gets the
+  categories of each bank inside the new category, arranged as in that bank.
+* Questions the course already has elsewhere are not copied (see below), so the new category holds
+  only what is new. If nothing is new, no category is made.
 
 Which bank they go into:
 
@@ -108,11 +112,15 @@ Which bank they go into:
 
 ### Questions and quizzes already in the course
 
-* **Questions already in the course are not copied again.** The new quiz uses the ones there. A
-  question counts as already there when it has the same origin (Moodle's question stamp), or the
-  same type, name and text, in one of the course's shared banks. For a random question, an
-  existing category with the same origin, or the same name and questions in common, is used, and
-  only the questions it lacks are added.
+* **Questions already in the course are not copied again**, whatever category they are in and
+  whatever name the new quiz's category gets. The new quiz uses the ones there. A question counts
+  as already there when it has the same origin (Moodle's question stamp), or the same type, name
+  and text, in one of the course's shared banks. Two quizzes that share questions, imported one
+  after the other into "Week 1" and "Week 2", share them in the course too.
+* **For a random question**, an existing category with the same origin, or the same name and
+  questions in common, is used, and only the questions it lacks are added. Otherwise its category
+  is copied whole, even if some of its questions are elsewhere in the course: a random question
+  draws from one category, which must hold them all.
 * **A quiz already in the course** (imported before, or a quiz with the same questions under any
   name) is marked "Already in this course as ..." and left unticked. If the teacher ticks it, it
   comes as a separate copy: every question is copied, into a new category named "Quiz name (copy,
