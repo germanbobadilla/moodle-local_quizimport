@@ -26,18 +26,17 @@ use local_quizimport\local\importer;
 
 defined('MOODLE_INTERNAL') || die();
 
-require_once(__DIR__ . '/lib.php');
-
 if ($hassiteconfig) {
     $settings = new admin_settingpage('local_quizimport', get_string('pluginname', 'local_quizimport'));
     $ADMIN->add('localplugins', $settings);
 
     if ($ADMIN->fulltree) {
-        // Access: who sees Quiz import, and who can use each of its features.
+        // Access. Who can import, and use each feature, is set in the role definitions.
         $settings->add(new admin_setting_heading(
             'local_quizimport/accessheading',
             get_string('accessheading', 'local_quizimport'),
-            get_string('accessheading_desc', 'local_quizimport')
+            get_string('accessheading_desc', 'local_quizimport',
+                (new moodle_url('/admin/roles/manage.php'))->out())
         ));
         $settings->add(new admin_setting_configcheckbox(
             'local_quizimport/enabled',
@@ -45,22 +44,6 @@ if ($hassiteconfig) {
             get_string('settings_enabled_desc', 'local_quizimport'),
             1
         ));
-        $settings->add(new admin_setting_pickroles(
-            'local_quizimport/roles',
-            get_string('settings_roles', 'local_quizimport'),
-            get_string('settings_roles_desc', 'local_quizimport'),
-            ['editingteacher', 'manager']
-        ));
-        // One list of roles per feature, together with the feature's capability (see
-        // local_quizimport_permissions()). Empty: the capability alone decides.
-        foreach (local_quizimport_feature_settings() as $setting => $default) {
-            $settings->add(new admin_setting_pickroles(
-                'local_quizimport/' . $setting,
-                get_string('settings_' . $setting, 'local_quizimport'),
-                get_string('settings_' . $setting . '_desc', 'local_quizimport'),
-                $default
-            ));
-        }
 
         // What comes with each quiz.
         $settings->add(new admin_setting_heading(

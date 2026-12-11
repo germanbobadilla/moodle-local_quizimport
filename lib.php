@@ -44,79 +44,26 @@ function local_quizimport_extend_navigation_course(navigation_node $navigation, 
 }
 
 /**
- * The course roles the site lets import quizzes (site setting), as role ids.
+ * Whether the plugin is enabled and the user may import quizzes into, or from, this course:
+ * the capability local/quizimport:import, set for each role in the role definitions.
  *
- * @return int[] Empty when none are chosen: access then follows capabilities.
- */
-function local_quizimport_roles(): array {
-    return array_values(array_filter(array_map('intval', explode(',', (string) get_config('local_quizimport', 'roles')))));
-}
-
-/**
- * Whether the plugin is enabled and the user may import quizzes into, or from, this course.
- *
- * With roles chosen in the site settings, having one of them in the course is enough, whatever
- * the role's capabilities. Without, the user needs local/quizimport:import and Moodle's own
- * import capability.
+ * Moodle's own backup and restore permissions are not needed: without them, the copy runs as
+ * the main site administrator (see local_quizimport_run_as()).
  *
  * @param context $context A course context.
  * @param int|null $userid Defaults to the current user.
  * @return bool
  */
 function local_quizimport_can_import(context $context, ?int $userid = null): bool {
-    global $USER;
-    $userid = $userid ?? (int) $USER->id;
     if (!get_config('local_quizimport', 'enabled')) {
         return false;
     }
-    if (is_siteadmin($userid)) {
-        return true;
-    }
-    if ($roles = local_quizimport_roles()) {
-        $userroles = array_map(fn($ra) => (int) $ra->roleid, get_user_roles($context, $userid, true));
-        return (bool) array_intersect($roles, $userroles);
-    }
-    return has_capability('local/quizimport:import', $context, $userid)
-        && has_capability('moodle/restore:restoretargetimport', $context, $userid);
+    return has_capability('local/quizimport:import', $context, $userid);
 }
 
 /**
- * The settings with the roles that may use each feature, and their default roles (archetypes).
- * Each goes with the capability of the same feature, see local_quizimport_permissions().
- *
- * @return array setting name => default archetypes
- */
-function local_quizimport_feature_settings(): array {
-    return [
-        'wholecategoryroles' => ['manager'],
-        'chooseroles' => ['editingteacher', 'manager'],
-        'renameroles' => ['editingteacher', 'manager'],
-        'copyroles' => ['editingteacher', 'manager'],
-        'largeroles' => ['editingteacher', 'manager'],
-    ];
-}
-
-/**
- * Whether the user has one of the roles a feature setting lists, in the course or above it.
- *
- * @param string $setting One of local_quizimport_feature_settings().
- * @param context $context A course context.
- * @param int $userid
- * @return bool True when the setting lists no roles: the capability alone decides.
- */
-function local_quizimport_has_feature_role(string $setting, context $context, int $userid): bool {
-    $roles = array_filter(array_map('intval', explode(',', (string) get_config('local_quizimport', $setting))));
-    if (!$roles) {
-        return true;
-    }
-    $userroles = array_map(fn($ra) => (int) $ra->roleid, get_user_roles($context, $userid, true));
-    return (bool) array_intersect($roles, $userroles);
-}
-
-/**
- * What the user may do when importing into this course, besides importing. Each feature needs
- * its capability and one of the roles its setting lists (any role, when it lists none). Site
- * administrators may do everything.
+ * What the user may do when importing into this course, besides importing. Each feature is a
+ * capability, set for each role in the role definitions; site administrators have them all.
  *
  * - whole: bring whole categories (otherwise only the questions the quizzes use)
  * - choose: choose what to bring on each import (needs whole too: with only one option there is
@@ -130,19 +77,14 @@ function local_quizimport_has_feature_role(string $setting, context $context, in
  * @return bool[] Keyed as above.
  */
 function local_quizimport_permissions(context $context, ?int $userid = null): array {
-    global $USER;
-    $userid = $userid ?? (int) $USER->id;
-    $admin = is_siteadmin($userid);
-    $may = fn(string $capability, string $setting): bool => $admin
-        || (has_capability('local/quizimport:' . $capability, $context, $userid)
-            && local_quizimport_has_feature_role($setting, $context, $userid));
-    $whole = $may('wholecategories', 'wholecategoryroles');
+    $may = fn(string $capability): bool => has_capability('local/quizimport:' . $capability, $context, $userid);
+    $whole = $may('wholecategories');
     return [
         'whole' => $whole,
-        'choose' => $whole && $may('choosemode', 'chooseroles'),
-        'rename' => $may('renamecategory', 'renameroles'),
-        'copy' => $may('importcopy', 'copyroles'),
-        'large' => $may('largeimport', 'largeroles'),
+        'choose' => $whole && $may('choosemode'),
+        'rename' => $may('renamecategory'),
+        'copy' => $may('importcopy'),
+        'large' => $may('largeimport'),
     ];
 }
 
@@ -169,7 +111,7 @@ function local_quizimport_mode(array $permissions, ?string $asked = null): strin
 
 /**
  * Who backup and restore run as: the importer when they have Moodle's own permissions for it,
- * otherwise (access given by role, see local_quizimport_can_import()) the main site administrator.
+ * otherwise the main site administrator (see local_quizimport_can_import()).
  *
  * @param int $courseid Target course.
  * @param int $sourcecourseid

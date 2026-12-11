@@ -25,9 +25,9 @@
 defined('MOODLE_INTERNAL') || die();
 
 $capabilities = [
-    // Import quizzes, with their questions, into a course. The user also needs Moodle's own
-    // import capabilities: moodle/restore:restoretargetimport here and
-    // moodle/backup:backuptargetimport in the course they import from.
+    // Import quizzes, with their questions, into a course, from the other courses where the user
+    // has it too. Without Moodle's own backup and restore permissions, the copy runs as the main
+    // site administrator.
     'local/quizimport:import' => [
         'riskbitmask' => RISK_XSS,
         'captype' => 'write',
@@ -39,8 +39,7 @@ $capabilities = [
     ],
 
     // Bring whole categories: every question in each category a quiz uses, not only the ones it
-    // uses. Not given to editing teachers by default. People also need one of the roles in the
-    // setting "Roles that can bring whole categories" (any role, when it lists none).
+    // uses. Not given to editing teachers by default.
     'local/quizimport:wholecategories' => [
         'captype' => 'write',
         'contextlevel' => CONTEXT_COURSE,

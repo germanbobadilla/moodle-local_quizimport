@@ -108,5 +108,13 @@ function xmldb_local_quizimport_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026121001, 'local', 'quizimport');
     }
 
+    if ($oldversion < 2026121002) {
+        // Who can import, and use each feature, is now set only in the role definitions.
+        foreach (['roles', 'wholecategoryroles', 'chooseroles', 'renameroles', 'copyroles', 'largeroles'] as $name) {
+            unset_config($name, 'local_quizimport');
+        }
+        upgrade_plugin_savepoint(true, 2026121002, 'local', 'quizimport');
+    }
+
     return true;
 }

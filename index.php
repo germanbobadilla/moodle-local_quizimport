@@ -49,24 +49,10 @@ $PAGE->set_title(get_string('importquizzes', 'local_quizimport') . ': ' . $cours
 $PAGE->set_heading($course->fullname);
 $courseurl = new moodle_url('/course/view.php', ['id' => $course->id]);
 
-// The courses this user may import from, with at least one quiz: with roles chosen in the site
-// settings, the courses where the user has one of them; otherwise Moodle's own import rule.
+// The courses this user may import from, with at least one quiz: those where they may import.
 $sources = [];
-if (!is_siteadmin() && ($roles = local_quizimport_roles())) {
-    [$rolesql, $roleparams] = $DB->get_in_or_equal($roles, SQL_PARAMS_NAMED);
-    $candidates = $DB->get_records_sql(
-        "SELECT DISTINCT c.id, c.shortname, c.fullname
-           FROM {course} c
-           JOIN {context} ctx ON ctx.instanceid = c.id AND ctx.contextlevel = :level
-           JOIN {role_assignments} ra ON ra.contextid = ctx.id
-          WHERE ra.userid = :userid AND ra.roleid $rolesql
-       ORDER BY c.fullname",
-        ['level' => CONTEXT_COURSE, 'userid' => $USER->id] + $roleparams
-    );
-} else {
-    $candidates = get_user_capability_course('moodle/backup:backuptargetimport', $USER->id, true,
-        'shortname, fullname', 'fullname ASC') ?: [];
-}
+$candidates = get_user_capability_course('local/quizimport:import', $USER->id, true,
+    'shortname, fullname', 'fullname ASC') ?: [];
 $withquizzes = $DB->get_fieldset_sql(
     "SELECT DISTINCT cm.course
        FROM {course_modules} cm
