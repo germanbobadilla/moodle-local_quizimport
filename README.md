@@ -20,8 +20,13 @@ when the quiz draws from them too), so the quiz still works.
 
 Each quiz's questions go into a category of their own in the target course, named in a box next
 to the quiz ("Week 3", or the quiz's name) and keeping the arrangement they had in the other
-course. Questions the course already has are not copied again, and a quiz that is already in the
-course is left unticked, or imported as a separate copy if the teacher ticks it.
+course. If that name is already taken, a new category with a number is made ("Week 3 (2)"). A quiz
+that is already in the course is left unticked, or imported as a separate copy if the teacher
+ticks it.
+
+Quizzes arrive as they are in the other course: timing, dates, password, review options, marks
+and question behaviour, and each question's answers, feedback and display settings (such as "No
+numbering" and "Show standard instructions").
 
 Imports run in the background. Teachers see a running total of questions and an estimated time
 before they import, follow progress on the import page, and get a notification when it finishes.
@@ -95,8 +100,9 @@ Each quiz's questions go into a new category inside the bank's default category 
 * A quiz that uses one category gets it under the new name.
 * A quiz that uses a category with subcategories, or several sibling categories, gets them inside
   the new category, with their own names.
-* If a category with that name already exists there, it is used, and each category gets only the
-  questions it doesn't have.
+* If a category with that name already exists there, it is not touched: a new one is made with a
+  number after the name, "Week 3 (2)".
+* Quizzes given the same name in one import share the new category.
 
 Which bank they go into:
 
@@ -108,15 +114,15 @@ Which bank they go into:
 
 ### Questions and quizzes already in the course
 
-* **Questions already in the course are not copied again.** The new quiz uses the ones there. A
-  question counts as already there when it has the same origin (Moodle's question stamp), or the
-  same type, name and text, in one of the course's shared banks. For a random question, an
-  existing category with the same origin, or the same name and questions in common, is used, and
-  only the questions it lacks are added.
+* **Questions already in the course are not touched.** The new quiz gets its own questions, in its
+  own category, exactly as they are in the other course.
 * **A quiz already in the course** (imported before, or a quiz with the same questions under any
   name) is marked "Already in this course as ..." and left unticked. If the teacher ticks it, it
-  comes as a separate copy: every question is copied, into a new category named "Quiz name (copy,
-  date)", and the quiz already there is not touched.
+  comes as a separate copy: every question is copied, into a new category of its own, and the
+  quiz already there is not touched. The two quizzes have the same name until one is renamed.
+* **A quiz with the same questions but other answers or settings** does not count as already in the
+  course. For example, a copy brought by an `.imscc` file can have numbered choices when the
+  original has none.
 * Questions in a quiz's own question bank (Moodle 5.0 and later) belong to that quiz alone, so
   they are always copied.
 
@@ -171,6 +177,9 @@ pick the import up. The rate starts at 0.25 seconds per question and is then lea
 
 ## Limitations
 
+* Access restrictions and links that point at other activities in the source course don't work in
+  the target course, because those activities are not copied. Check *Restrict access* and the
+  dates after importing.
 * Questions copied through Moodle XML need a question type that supports XML export. All core
   types do. If one can't be copied, the results list a warning.
 * A slot pinned to a specific version of a question from outside the course uses the latest

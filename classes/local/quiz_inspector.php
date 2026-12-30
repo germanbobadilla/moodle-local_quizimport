@@ -195,8 +195,57 @@ class quiz_inspector {
     }
 
     /**
+     * Keys that are equal only for questions that are the same to a student: type, name, text,
+     * feedback, answers and display settings (such as the numbering of the choices). A question
+     * brought by a Common Cartridge has the same name and text as its source, but other settings.
+     *
+     * @param \stdClass[] $questions With id, qtype, name, questiontext, generalfeedback.
+     * @return string[] Question id => key.
+     */
+    public static function exact_keys(array $questions): array {
+        global $DB;
+        $clean = fn($text) => trim(preg_replace('/\s+/u', ' ', strip_tags((string) $text)));
+        $parts = [];
+        $bytype = [];
+        foreach ($questions as $question) {
+            $id = (int) $question->id;
+            $parts[$id] = [self::question_key($question), $clean($question->generalfeedback)];
+            $bytype[$question->qtype][] = $id;
+        }
+        foreach ($bytype as $qtype => $ids) {
+            if ($qtype === 'multichoice') {
+                $extra = ['qtype_multichoice_options', 'single', 'shuffleanswers', 'answernumbering', 'showstandardinstruction'];
+                $idcolumn = 'questionid';
+            } else {
+                $type = \question_bank::get_qtype($qtype, false);
+                $extra = $type->extra_question_fields();
+                $idcolumn = $type->questionid_column_name();
+            }
+            foreach (array_chunk($ids, 1000) as $chunk) {
+                if ($extra) {
+                    $fields = array_slice($extra, 1);
+                    $records = $DB->get_records_list($extra[0], $idcolumn, $chunk, '', "$idcolumn, " . implode(', ', $fields));
+                    foreach ($records as $record) {
+                        foreach ($fields as $field) {
+                            $parts[(int) $record->$idcolumn][] = $field . '=' . $clean($record->$field);
+                        }
+                    }
+                }
+                $answers = $DB->get_recordset_list('question_answers', 'question', $chunk, 'id',
+                    'id, question, answer, fraction, feedback');
+                foreach ($answers as $answer) {
+                    $parts[(int) $answer->question][] = $clean($answer->answer) . '|' . round((float) $answer->fraction, 5)
+                        . '|' . $clean($answer->feedback);
+                }
+                $answers->close();
+            }
+        }
+        return array_map(fn($part) => 'exact:' . sha1(json_encode($part)), $parts);
+    }
+
+    /**
      * What makes two quizzes "the same", whatever their names: the questions of their fixed slots
-     * (by type, name and text) and the categories their random slots draw from (by name).
+     * (by content and settings) and the categories their random slots draw from (by name).
      *
      * @param int $quizcontextid
      * @return string Empty for a quiz without questions.
@@ -204,10 +253,10 @@ class quiz_inspector {
     public static function fingerprint(int $quizcontextid): string {
         global $DB;
         $slots = self::slots($quizcontextid);
-        $parts = [];
+        $questions = [];
         foreach ($slots['fixed'] as $fixed) {
             $question = $DB->get_record_sql(
-                "SELECT q.qtype, q.name, q.questiontext
+                "SELECT q.id, q.qtype, q.name, q.questiontext, q.generalfeedback
                    FROM {question} q
                    JOIN {question_versions} qv ON qv.questionid = q.id
                   WHERE qv.questionbankentryid = ?
@@ -215,9 +264,10 @@ class quiz_inspector {
                 [$fixed->entryid], IGNORE_MULTIPLE
             );
             if ($question) {
-                $parts[] = self::question_key($question);
+                $questions[] = $question;
             }
         }
+        $parts = array_values(self::exact_keys($questions));
         foreach ($slots['random'] as $random) {
             $name = $DB->get_field('question_categories', 'name', ['id' => $random->categoryid]);
             $parts[] = 'random:' . trim((string) $name) . '|' . (int) $random->includesubcategories;

@@ -85,6 +85,9 @@ class importer {
     /** @var array<int, int> Bank context id => the separate copy's new category there. */
     protected array $freshroots = [];
 
+    /** @var array<string, int> Bank context id and lower-case name => category made by this import. */
+    protected array $groups = [];
+
     /** @var \stdClass|null Ids above which rows were created by the current import. */
     protected ?\stdClass $since = null;
 
@@ -275,9 +278,9 @@ class importer {
      * that uses sibling categories A and B, $group holds A and B. Categories in between keep their
      * names. Nothing outside what the quiz uses is copied.
      *
-     * - $group sits inside the bank's default category ("Default for ..."); if it exists already it
-     *   is used, and each category gets only the questions it doesn't have yet, so quizzes given the
-     *   same name share it.
+     * - $group sits inside the bank's default category ("Default for ..."). If the course had one
+     *   with that name before this import, it is left alone and a new one is made: "$group (2)".
+     *   Quizzes given the same name in one import share the new category.
      * - Questions a fixed slot uses come even when hidden in the source, and are visible here.
      * - Questions in the quiz's own bank (5.x) stay with the copied quiz, as the restore made them.
      *
@@ -329,11 +332,16 @@ class importer {
 
             $bank = $this->local_bank($contextof($categories[0]));
             $parent = $this->default_category($bank);
-            $name = \core_text::substr($group, 0, 255);
-            $flat = $this->separate ? null : $DB->get_record('question_categories',
-                ['contextid' => $bank, 'parent' => $parent->id, 'name' => $name], '*', IGNORE_MULTIPLE);
-            $flat = $flat ?: $this->create_category((object) ['name' => $name, 'info' => '', 'infoformat' => FORMAT_HTML,
+            $shared = $bank . '|' . \core_text::strtolower($group);
+            $flat = !$this->separate && isset($this->groups[$shared])
+                ? $DB->get_record('question_categories', ['id' => $this->groups[$shared]]) : null;
+            $flat = $flat ?: $this->create_category((object) ['name' => $this->free_name($group, (int) $parent->id),
+                'info' => '', 'infoformat' => FORMAT_HTML,
                 'contextid' => $bank, 'parent' => $parent->id, 'sortorder' => 999], make_unique_id_code());
+            if (!$this->separate) {
+                $this->groups[$shared] = (int) $flat->id;
+            }
+            $group = $flat->name;
             $destination[$root] = (int) $flat->id;
 
             $mirror = function(int $id) use (&$mirror, &$destination, $bank, $DB): int {
@@ -364,6 +372,7 @@ class importer {
         foreach ($categories as $id) {
             $target = $destination[$id];
             $present = [];
+            $candidates = [];
             foreach ($this->questions_in($target, false) as $question) {
                 // What this import's restore just put there doesn't count: it is removed below.
                 $entry = (int) $question->entryid;
@@ -372,15 +381,23 @@ class importer {
                 }
                 $present[$question->stamp] = $entry;
                 $present[self::question_key($question)] = $entry;
+                $candidates[] = $question;
             }
+            $same = self::latest_by_exact_key($candidates);
             $missing = [];
-            foreach ($this->questions_in($id, true, $used) as $question) {
+            $sources = $this->questions_in($id, true, $used);
+            $exactkeys = quiz_inspector::exact_keys($sources);
+            foreach ($sources as $question) {
                 $entry = (int) $question->entryid;
                 if (!isset($whole[$id]) && !in_array($entry, $used)) {
                     // Exact mode: from this category, only the questions the quiz uses.
                     continue;
                 }
-                $found = $present[$question->stamp] ?? $present[self::question_key($question)] ?? null;
+                // A question the quiz uses must be the same in everything. The rest of a category
+                // that comes whole only has to be there: a second copy could be drawn twice.
+                $found = in_array($entry, $used)
+                    ? ($same[$exactkeys[(int) $question->id]] ?? null)
+                    : ($present[$question->stamp] ?? $present[self::question_key($question)] ?? null);
                 if ($found) {
                     $map[$entry] = $found;
                     if (in_array($entry, $used)) {
@@ -497,6 +514,27 @@ class importer {
             'removed' => $removed,
             'warnings' => array_values(array_unique($warnings)),
         ];
+    }
+
+    /**
+     * A category name not used yet below a parent: the name itself, or "name (2)", "name (3)"...
+     *
+     * @param string $name
+     * @param int $parentid
+     * @return string
+     */
+    protected function free_name(string $name, int $parentid): string {
+        global $DB;
+        // Categories the restore has just created are removed at the end: they don't count.
+        $taken = $DB->get_fieldset_select('question_categories', 'name', 'parent = ? AND id <= ?',
+            [$parentid, $this->since->category]);
+        $taken = array_flip(array_map(fn($other) => \core_text::strtolower(trim($other)), $taken));
+        $free = \core_text::substr($name, 0, 255);
+        for ($number = 2; isset($taken[\core_text::strtolower(trim($free))]); $number++) {
+            $suffix = " ($number)";
+            $free = \core_text::substr($name, 0, 255 - \core_text::strlen($suffix)) . $suffix;
+        }
+        return $free;
     }
 
     /**
@@ -819,20 +857,17 @@ class importer {
      */
     protected function copy_entries(int $sourceid, int $targetid, array $entryids, array &$warnings): array {
         global $DB;
-        $present = [];
-        foreach ($this->questions_in($targetid, false) as $question) {
-            $entry = (int) $DB->get_field('question_versions', 'questionbankentryid', ['questionid' => $question->id]);
-            $present[$question->stamp] = $entry;
-            $present[self::question_key($question)] = $entry;
-        }
+        $same = self::latest_by_exact_key($this->questions_in($targetid, false));
         $map = [];
         $missing = [];
-        foreach ($this->questions_in($sourceid, true, $entryids) as $question) {
+        $sources = $this->questions_in($sourceid, true, $entryids);
+        $exactkeys = quiz_inspector::exact_keys($sources);
+        foreach ($sources as $question) {
             $entry = (int) $question->entryid;
             if (!in_array($entry, $entryids)) {
                 continue;
             }
-            $found = $present[$question->stamp] ?? $present[self::question_key($question)] ?? null;
+            $found = $same[$exactkeys[(int) $question->id]] ?? null;
             if ($found) {
                 $map[$entry] = $found;
             } else {
@@ -927,6 +962,7 @@ class importer {
             $sql .= " AND qv.version = (SELECT MAX(v2.version) FROM {question_versions} v2
                                          WHERE v2.questionbankentryid = qv.questionbankentryid)";
         }
+        $sql .= " ORDER BY qbe.id, qv.version";
         $questions = $DB->get_records_sql($sql, ['categoryid' => $categoryid]);
         if ($latestonly) {
             foreach ($questions as $id => $question) {
@@ -956,10 +992,30 @@ class importer {
     }
 
     /**
+     * Find questions by everything a student sees. Slots always show the latest version, so only
+     * that one counts.
+     *
+     * @param \stdClass[] $questions In order of version, with entryid and the fields exact_keys() needs.
+     * @return int[] Exact key => question bank entry id.
+     */
+    protected static function latest_by_exact_key(array $questions): array {
+        $latest = [];
+        foreach ($questions as $question) {
+            $latest[(int) $question->entryid] = $question;
+        }
+        $keys = quiz_inspector::exact_keys($latest);
+        $found = [];
+        foreach ($latest as $entryid => $question) {
+            $found[$keys[(int) $question->id]] = $entryid;
+        }
+        return $found;
+    }
+
+    /**
      * Point the copy at questions and random categories the course already had, instead of the
      * ones the restore just created; trimming then removes the unused copies.
      *
-     * A question matches by stamp (same origin) or by type, name and text. A random slot's
+     * A question matches when its content, answers and settings are the same. A random slot's
      * category matches an existing one with the same stamp, or the same name and at least one
      * question in common; questions it lacks are added later, when the category is completed.
      *
@@ -969,23 +1025,23 @@ class importer {
         global $DB;
         [$ctxsql, $ctxparams] = $DB->get_in_or_equal($this->shared_contextids(), SQL_PARAMS_NAMED);
         $rows = $DB->get_recordset_sql(
-            "SELECT q.id, q.stamp, q.qtype, q.name, q.questiontext, qbe.id AS entryid, qbe.questioncategoryid
+            "SELECT q.id, q.qtype, q.name, q.questiontext, q.generalfeedback, qbe.id AS entryid, qbe.questioncategoryid
                FROM {question} q
                JOIN {question_versions} qv ON qv.questionid = q.id
                JOIN {question_bank_entries} qbe ON qbe.id = qv.questionbankentryid
                JOIN {question_categories} qc ON qc.id = qbe.questioncategoryid
-              WHERE qc.contextid $ctxsql AND qbe.id <= :since AND q.parent = 0",
+              WHERE qc.contextid $ctxsql AND qbe.id <= :since AND q.parent = 0
+           ORDER BY qbe.id, qv.version",
             ['since' => $this->since->entry] + $ctxparams
         );
-        $byquestion = [];
+        $existing = [];
         $bycategory = [];
         foreach ($rows as $row) {
-            $key = self::question_key($row);
-            $byquestion[$row->stamp] = (int) $row->entryid;
-            $byquestion[$key] = (int) $row->entryid;
-            $bycategory[(int) $row->questioncategoryid][$key] = true;
+            $existing[(int) $row->entryid] = $row;
+            $bycategory[(int) $row->questioncategoryid][self::question_key($row)] = true;
         }
         $rows->close();
+        $byquestion = self::latest_by_exact_key($existing);
         if (!$byquestion) {
             return;
         }
@@ -999,14 +1055,14 @@ class importer {
         );
         foreach ($refs as $ref) {
             $latest = $DB->get_record_sql(
-                "SELECT q.stamp, q.qtype, q.name, q.questiontext
+                "SELECT q.id, q.qtype, q.name, q.questiontext, q.generalfeedback
                    FROM {question} q
                    JOIN {question_versions} qv ON qv.questionid = q.id
                   WHERE qv.questionbankentryid = ?
                ORDER BY qv.version DESC",
                 [$ref->questionbankentryid], IGNORE_MULTIPLE
             );
-            $match = $latest ? ($byquestion[$latest->stamp] ?? $byquestion[self::question_key($latest)] ?? null) : null;
+            $match = $latest ? ($byquestion[current(quiz_inspector::exact_keys([$latest]))] ?? null) : null;
             if ($match) {
                 $DB->update_record('question_references',
                     (object) ['id' => $ref->id, 'questionbankentryid' => $match, 'version' => null]);
