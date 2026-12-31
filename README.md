@@ -107,7 +107,7 @@ Each quiz's questions go into a new category inside the bank's default category 
 Which bank they go into:
 
 * Questions from the quiz's own question bank (Moodle 5.0 and later) stay in the copied quiz's
-  bank.
+  bank, and so do questions it uses from another quiz's own bank.
 * Questions from a shared bank outside the course go to a question bank activity in the target
   course with the same name, reused by later imports (Moodle 5.0 and later).
 * On Moodle 4.5, they go to the course question bank.

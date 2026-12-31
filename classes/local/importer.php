@@ -76,6 +76,9 @@ class importer {
     /** @var array<int, int> Source bank context id => target bank context id. */
     protected array $banks = [];
 
+    /** @var int Context of the quiz copy being imported. */
+    protected int $quizcontextid = 0;
+
     /** @var bool Importing a separate copy: copy every question, under a new category. */
     protected bool $separate = false;
 
@@ -145,10 +148,37 @@ class importer {
 
         $warnings = [];
         $newcmid = $this->copy_activity($sourcecm->id, $sourcecontext->id, $warnings);
-        $quizcontextid = context_module::instance($newcmid)->id;
-        if ($group !== null) {
-            return $this->import_flat($sourcecm, $sourcecontext->id, $sourceslots, $plan, $newcmid, $group, $warnings);
+        $this->quizcontextid = context_module::instance($newcmid)->id;
+        try {
+            $result = $group !== null
+                ? $this->import_flat($sourcecm, $sourcecontext->id, $sourceslots, $plan, $newcmid, $group, $warnings)
+                : $this->import_plain($sourcecm, $sourceslots, $plan, $newcmid, $separate, $warnings);
+            $this->check_copy($sourcecontext->id, $newcmid);
+        } catch (\Throwable $e) {
+            // A copy without all its questions must not stay in the course looking finished.
+            $this->remove_copy($newcmid);
+            throw $e;
         }
+        return $result;
+    }
+
+    /**
+     * The quiz's questions in categories as in the source: localise, reuse, map, complete, trim.
+     *
+     * @param \stdClass $sourcecm
+     * @param array $sourceslots quiz_inspector::slots() of the source quiz.
+     * @param \stdClass $plan quiz_inspector::plan() of the source quiz, in the import's mode.
+     * @param int $newcmid The copied quiz.
+     * @param bool $separate
+     * @param string[] $warnings
+     * @return \stdClass As import_quiz().
+     */
+    protected function import_plain(\stdClass $sourcecm, array $sourceslots, \stdClass $plan, int $newcmid,
+            bool $separate, array $warnings): \stdClass {
+        global $DB;
+        $since = $this->since;
+        $group = null;
+        $quizcontextid = $this->quizcontextid;
         $added = $this->localise($quizcontextid, $warnings);
         if (!$separate) {
             $this->reuse_existing($quizcontextid);
@@ -481,8 +511,14 @@ class importer {
                JOIN {question_categories} qc ON qc.id = qbe.questioncategoryid
               WHERE qbe.id > :since AND qc.contextid $ctxsql AND " . quiz_inspector::TOP_LEVEL,
             ['since' => $since->entry] + $ctxparams);
+        if ($this->mode === self::MODE_EXACT) {
+            // The restore brings the source quiz's own bank whole, and other quizzes' questions can
+            // be kept there. Only the questions this copy uses stay: those its fixed slots use, and
+            // the categories its random slots draw from.
+            $newentries = array_merge($newentries, $this->unused_in_own_bank($quizcontextid, $since->entry));
+        }
         $removed = 0;
-        foreach ($newentries as $entryid) {
+        foreach (array_unique($newentries) as $entryid) {
             if (!isset($copied[(int) $entryid])) {
                 $this->delete_entry((int) $entryid);
                 $removed++;
@@ -501,12 +537,15 @@ class importer {
 
         // The copied quiz's own bank (5.x) counts too.
         $own = $DB->get_fieldset_select('question_categories', 'id', 'contextid = ?', [$quizcontextid]);
+        $elsewhere = array_filter(array_unique($map), fn($entryid) => (int) $DB->get_field_sql(
+            "SELECT qc.contextid FROM {question_bank_entries} qbe JOIN {question_categories} qc ON qc.id = qbe.questioncategoryid
+              WHERE qbe.id = ?", [$entryid]) !== $quizcontextid);
         return (object) [
             'name' => format_string($sourcecm->name),
             'sourcecmid' => (int) $sourcecm->id,
             'cmid' => $newcmid,
             'categories' => count(array_unique($keep)),
-            'questions' => count(array_unique($map)) + quiz_inspector::count_questions($own),
+            'questions' => count($elsewhere) + quiz_inspector::count_questions($own),
             'reused' => $reused,
             'separate' => $this->separate,
             'group' => $group,
@@ -514,6 +553,108 @@ class importer {
             'removed' => $removed,
             'warnings' => array_values(array_unique($warnings)),
         ];
+    }
+
+    /**
+     * Questions the restore put in the copied quiz's own bank that the copy doesn't use.
+     *
+     * @param int $quizcontextid The copied quiz.
+     * @param int $sinceentry Entries above this id were created by the import.
+     * @return int[] Question bank entry ids.
+     */
+    protected function unused_in_own_bank(int $quizcontextid, int $sinceentry): array {
+        global $DB;
+        $slots = quiz_inspector::slots($quizcontextid);
+        $used = array_fill_keys(array_map(fn($fixed) => (int) $fixed->entryid, $slots['fixed']), true);
+        $pools = [];
+        foreach ($slots['random'] as $random) {
+            $ids = $random->includesubcategories ? quiz_inspector::with_descendants($random->categoryid) : [$random->categoryid];
+            $pools += array_fill_keys($ids, true);
+        }
+        $entries = $DB->get_records_sql(
+            "SELECT qbe.id, qbe.questioncategoryid
+               FROM {question_bank_entries} qbe
+               JOIN {question_categories} qc ON qc.id = qbe.questioncategoryid
+              WHERE qbe.id > :since AND qc.contextid = :contextid AND " . quiz_inspector::TOP_LEVEL,
+            ['since' => $sinceentry, 'contextid' => $quizcontextid]);
+        return array_keys(array_filter($entries,
+            fn($entry) => !isset($used[(int) $entry->id]) && !isset($pools[(int) $entry->questioncategoryid])));
+    }
+
+    /**
+     * Make sure the copy can be used as the source is: every slot reaches questions in this course,
+     * and each random slot's category holds at least as many questions as the slots drawing from it.
+     *
+     * @param int $sourcecontextid
+     * @param int $newcmid
+     * @throws \moodle_exception error_incomplete, saying what is missing.
+     */
+    protected function check_copy(int $sourcecontextid, int $newcmid): void {
+        global $DB;
+        $contextids = $this->course_contextids();
+        $source = quiz_inspector::slots($sourcecontextid);
+        $copy = quiz_inspector::slots($this->quizcontextid);
+        $problems = 0;
+
+        foreach (array_keys($source['fixed']) as $slot) {
+            $fixed = $copy['fixed'][$slot] ?? null;
+            $contextid = $fixed ? (int) $DB->get_field('question_categories', 'contextid', ['id' => $fixed->categoryid]) : 0;
+            if (!$fixed || !in_array($contextid, $contextids)) {
+                $problems++;
+            }
+        }
+        $needed = [];
+        foreach (array_keys($source['random']) as $slot) {
+            $random = $copy['random'][$slot] ?? null;
+            $category = $random ? $DB->get_record('question_categories', ['id' => $random->categoryid]) : null;
+            if (!$category || !in_array((int) $category->contextid, $contextids)) {
+                $problems++;
+                continue;
+            }
+            $key = $random->categoryid . '|' . (int) $random->includesubcategories;
+            $needed[$key] = ($needed[$key] ?? 0) + 1;
+        }
+        foreach ($needed as $key => $slots) {
+            [$categoryid, $subcategories] = explode('|', $key);
+            $ids = $subcategories ? quiz_inspector::with_descendants((int) $categoryid) : [(int) $categoryid];
+            if (quiz_inspector::count_questions($ids) < $slots) {
+                $problems += $slots;
+            }
+        }
+        if ($problems) {
+            throw new \moodle_exception('error_incomplete', 'local_quizimport', '', (object) [
+                'missing' => $problems,
+                'slots' => count($source['fixed']) + count($source['random']),
+            ]);
+        }
+    }
+
+    /**
+     * Remove a copied quiz that could not be completed.
+     *
+     * @param int $cmid
+     */
+    protected function remove_copy(int $cmid): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/course/lib.php');
+        if ($DB->record_exists('course_modules', ['id' => $cmid])) {
+            $this->delete_module($cmid);
+        }
+    }
+
+    /**
+     * Delete an activity of the target course, with the call the Moodle version offers.
+     *
+     * @param int $cmid
+     */
+    protected function delete_module(int $cmid): void {
+        global $CFG;
+        if (method_exists('\\core_courseformat\\local\\cmactions', 'delete')) {
+            (new \core_courseformat\local\cmactions($this->course))->delete($cmid);
+            return;
+        }
+        require_once($CFG->dirroot . '/course/lib.php');
+        course_delete_module($cmid);
     }
 
     /**
@@ -803,30 +944,40 @@ class importer {
     }
 
     /**
-     * The bank in the target course that receives questions from a bank outside it. In 5.x, a
-     * question bank activity named like the source bank (reused by later imports); in 4.5, the
-     * course's own bank.
+     * The bank in the target course that receives questions from a bank outside it.
+     *
+     * - Moodle 4.5: the course's own bank.
+     * - A quiz's own bank (Moodle 5.x; a quiz can use questions kept in another quiz's bank): the
+     *   copied quiz's own bank. No question bank activity is made for these.
+     * - A shared question bank (mod_qbank): a question bank activity in the target course named
+     *   like the source bank, reused by the next quizzes and imports.
      *
      * @param int $sourcecontextid
      * @return int Target bank context id.
      */
     protected function local_bank(int $sourcecontextid): int {
         global $DB;
-        if (isset($this->banks[$sourcecontextid])) {
-            return $this->banks[$sourcecontextid];
-        }
         if (in_array($sourcecontextid, $this->course_contextids())) {
             // A separate copy of questions already in this course: keep them in the same bank.
-            return $this->banks[$sourcecontextid] = $sourcecontextid;
+            return $sourcecontextid;
         }
         if (!$DB->record_exists('modules', ['name' => 'qbank'])) {
-            return $this->banks[$sourcecontextid] = context_course::instance($this->course->id)->id;
+            return context_course::instance($this->course->id)->id;
         }
         $source = \context::instance_by_id($sourcecontextid);
-        $name = $source instanceof context_module
-            ? $DB->get_field('qbank', 'name', ['id' => get_coursemodule_from_id('qbank', $source->instanceid)->instance])
+        $sourcebank = $source instanceof context_module
+            ? get_coursemodule_from_id('qbank', $source->instanceid, 0, false, IGNORE_MISSING) : false;
+        if ($source instanceof context_module && !$sourcebank) {
+            return $this->quizcontextid;
+        }
+        if (isset($this->banks[$sourcecontextid]) && \context::instance_by_id($this->banks[$sourcecontextid], IGNORE_MISSING)) {
+            return $this->banks[$sourcecontextid];
+        }
+        $name = $sourcebank
+            ? (string) $DB->get_field('qbank', 'name', ['id' => $sourcebank->instance])
             : get_string('importedquestions', 'local_quizimport');
-        $name = \core_text::substr($name, 0, \core_question\local\bank\question_bank_helper::BANK_NAME_MAX_LENGTH);
+        $name = \core_text::substr(trim($name) !== '' ? $name : get_string('importedquestions', 'local_quizimport'),
+            0, \core_question\local\bank\question_bank_helper::BANK_NAME_MAX_LENGTH);
         // Read the database, not the course cache: a bank made earlier in this process (another
         // quiz of the same import) may not be in it yet.
         $existing = $DB->get_records_sql(
@@ -1307,7 +1458,7 @@ class importer {
                 [$contextid]
             );
             if (!$hasquestions) {
-                course_delete_module($bank->id);
+                $this->delete_module((int) $bank->id);
             }
         }
     }

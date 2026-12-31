@@ -1,5 +1,19 @@
 # Changes
 
+## 0.8.2 (2026-12-30)
+
+- An imported quiz is checked before it counts as done: each of its question slots must reach
+  questions in the target course, and each random slot's category must hold enough questions.
+  A copy that fails the check is removed and the quiz shows as not imported, with how many slots
+  were missing questions. Before, such a quiz could show "Finished" with 0 questions.
+- Fixed: a quiz that used questions kept in another quiz's own bank (Moodle 5.x) could not be
+  imported. Those questions now go into the copied quiz's own bank; no question bank activity
+  is made for them.
+- In "Only the questions the quiz uses", questions in the copied quiz's own bank that it does not
+  use are removed too. Moodle's restore brings the source quiz's own bank whole.
+- Tests for several quizzes imported in one job, with questions in a shared bank, in each quiz's
+  own bank, in duplicated quizzes, in another quiz's bank, and mixed.
+
 ## 0.8.1 (2026-12-29)
 
 - A quiz is always imported into a new category. If the course already has a category with that
