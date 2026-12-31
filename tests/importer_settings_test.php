@@ -250,10 +250,10 @@ final class importer_settings_test extends \advanced_testcase {
     }
 
     /**
-     * Two quizzes given the same name in one import share the new category on Moodle 4.5; on 5.x
-     * each gets a category of that name in its own bank.
+     * Two quizzes given the same name in one import each get a category of their own: of that name
+     * in each quiz's bank (5.x), or numbered in the course bank (4.5).
      */
-    public function test_same_name_in_one_import_is_shared(): void {
+    public function test_same_name_in_one_import_is_not_shared(): void {
         $this->resetAfterTest();
         $this->setAdminUser();
         [$course, $quiz] = $this->create_source();
@@ -268,12 +268,9 @@ final class importer_settings_test extends \advanced_testcase {
         $importer = new importer((int) $target->id, (int) get_admin()->id, importer::MODE_EXACT);
         $first = $importer->import_quiz((int) $quiz->cmid, false, 'Week 3');
         $second = $importer->import_quiz((int) $other->cmid, false, 'Week 3');
-        $this->assertSame('Week 3', $second->group);
-        if (self::own_banks()) {
-            $this->assertSame('Week 3', $this->used_category($second->cmid)->name);
-            $this->assertNotEquals($this->used_category($first->cmid)->id, $this->used_category($second->cmid)->id);
-        } else {
-            $this->assertEquals($this->used_category($first->cmid)->id, $this->used_category($second->cmid)->id);
-        }
+        $name = self::own_banks() ? 'Week 3' : 'Week 3 (2)';
+        $this->assertSame($name, $second->group);
+        $this->assertSame($name, $this->used_category($second->cmid)->name);
+        $this->assertNotEquals($this->used_category($first->cmid)->id, $this->used_category($second->cmid)->id);
     }
 }

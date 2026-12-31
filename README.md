@@ -102,8 +102,8 @@ Each quiz's questions go into a new category inside the bank's default category 
   the new category, with their own names.
 * If a category with that name already exists there, it is not touched: a new one is made with a
   number after the name, "Week 3 (2)".
-* Quizzes given the same name in one import share the new category on Moodle 4.5. On 5.x each
-  quiz gets a category of that name in its own bank.
+* Each quiz gets a category of its own, even when two quizzes have the same name. On 5.x it is
+  in the quiz's own bank, so both are called "Week 3"; on 4.5 the second is "Week 3 (2)".
 
 Which bank they go into:
 

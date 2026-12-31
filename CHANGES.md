@@ -1,5 +1,15 @@
 # Changes
 
+## 0.8.4 (2026-12-31)
+
+- Fixed (Moodle 4.5): two quizzes from different courses with the same name, imported in one job
+  with "Category per quiz", shared one category in the course bank, so a quiz drawing at random
+  could get the other quiz's questions. Each quiz now gets a category of its own ("Week 3 (2)" for
+  the second), as on 5.x.
+- Fixed (Moodle 4.5): random questions of a quiz that used another quiz's question bank pointed at
+  the source course's bank after the import, though their category had been copied.
+- Tested with the full test suite on Moodle 4.5 and 5.3.
+
 ## 0.8.3 (2026-12-30)
 
 - Every quiz is imported the same way, wherever its questions are: on Moodle 5.x they go into a

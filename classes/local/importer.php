@@ -85,9 +85,6 @@ class importer {
     /** @var array<int, int> Bank context id => the separate copy's new category there. */
     protected array $freshroots = [];
 
-    /** @var array<string, int> Bank context id and lower-case name => category made by this import. */
-    protected array $groups = [];
-
     /** @var \stdClass|null Ids above which rows were created by the current import. */
     protected ?\stdClass $since = null;
 
@@ -359,15 +356,10 @@ class importer {
 
             $bank = $this->local_bank($contextof($categories[0]));
             $parent = $this->default_category($bank);
-            $shared = $bank . '|' . \core_text::strtolower($group);
-            $flat = !$this->separate && isset($this->groups[$shared])
-                ? $DB->get_record('question_categories', ['id' => $this->groups[$shared]]) : null;
-            $flat = $flat ?: $this->create_category((object) ['name' => $this->free_name($group, (int) $parent->id),
+            // Each quiz gets a category of its own, even when another quiz has the same name.
+            $flat = $this->create_category((object) ['name' => $this->free_name($group, (int) $parent->id),
                 'info' => '', 'infoformat' => FORMAT_HTML,
                 'contextid' => $bank, 'parent' => $parent->id, 'sortorder' => 999], make_unique_id_code());
-            if (!$this->separate) {
-                $this->groups[$shared] = (int) $flat->id;
-            }
             $group = $flat->name;
             $destination[$root] = (int) $flat->id;
 
@@ -884,6 +876,11 @@ class importer {
             $category = $sourcecatid ? $DB->get_record('question_categories', ['id' => $sourcecatid]) : null;
             $inside = $category && in_array((int) $category->contextid, $contextids);
             $existing = $category && $this->separate && (int) $category->id <= $this->since->category;
+            if ($inside && !$existing && (int) $set->questionscontextid !== (int) $category->contextid) {
+                // The restore can move a category into the course and leave the slot naming the
+                // source's context (4.5, with another quiz's bank): name the category's.
+                $DB->set_field('question_set_references', 'questionscontextid', $category->contextid, ['id' => $set->id]);
+            }
             if (!$category || ($inside && !$existing)) {
                 continue;
             }
