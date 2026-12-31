@@ -35,10 +35,9 @@ use core_privacy\local\request\writer;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class provider implements
-    \core_privacy\local\request\core_userlist_provider,
     \core_privacy\local\metadata\provider,
+    \core_privacy\local\request\core_userlist_provider,
     \core_privacy\local\request\plugin\provider {
-
     /**
      * Describe the personal data stored by this plugin.
      *
@@ -83,8 +82,11 @@ class provider implements
     public static function get_users_in_context(userlist $userlist): void {
         $context = $userlist->get_context();
         if ($context instanceof \context_course) {
-            $userlist->add_from_sql('userid', "SELECT userid FROM {local_quizimport_jobs} WHERE courseid = :courseid",
-                ['courseid' => $context->instanceid]);
+            $userlist->add_from_sql(
+                'userid',
+                "SELECT userid FROM {local_quizimport_jobs} WHERE courseid = :courseid",
+                ['courseid' => $context->instanceid]
+            );
         }
     }
 
@@ -109,8 +111,10 @@ class provider implements
                 'timecreated' => transform::datetime($job->timecreated),
             ], array_values($jobs));
             if ($data) {
-                writer::with_context($context)->export_data([get_string('pluginname', 'local_quizimport')],
-                    (object) ['imports' => $data]);
+                writer::with_context($context)->export_data(
+                    [get_string('pluginname', 'local_quizimport')],
+                    (object) ['imports' => $data]
+                );
             }
         }
     }
@@ -154,7 +158,10 @@ class provider implements
             return;
         }
         [$insql, $params] = $DB->get_in_or_equal($userlist->get_userids(), SQL_PARAMS_NAMED);
-        $DB->delete_records_select('local_quizimport_jobs', "courseid = :courseid AND userid $insql",
-            ['courseid' => $context->instanceid] + $params);
+        $DB->delete_records_select(
+            'local_quizimport_jobs',
+            "courseid = :courseid AND userid $insql",
+            ['courseid' => $context->instanceid] + $params
+        );
     }
 }

@@ -25,7 +25,6 @@ namespace local_quizimport\local;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class xml_copier {
-
     /**
      * Copy questions into a category.
      *

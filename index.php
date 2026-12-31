@@ -51,8 +51,13 @@ $courseurl = new moodle_url('/course/view.php', ['id' => $course->id]);
 
 // The courses this user may import from, with at least one quiz: those where they may import.
 $sources = [];
-$candidates = get_user_capability_course('local/quizimport:import', $USER->id, true,
-    'shortname, fullname', 'fullname ASC') ?: [];
+$candidates = get_user_capability_course(
+    'local/quizimport:import',
+    $USER->id,
+    true,
+    'shortname, fullname',
+    'fullname ASC'
+) ?: [];
 $withquizzes = $DB->get_fieldset_sql(
     "SELECT DISTINCT cm.course
        FROM {course_modules} cm
@@ -151,9 +156,11 @@ if ($data = $form->get_data()) {
     // The teacher's choice counts only when they may choose.
     $mode = local_quizimport_mode($can, $data->mode ?? null);
     // Quizzes already here come again only for those who may import separate copies.
-    $cmids = array_keys(array_filter($data->quizzes,
+    $cmids = array_keys(array_filter(
+        $data->quizzes,
         fn($checked, $cmid) => $checked && isset($quizzes[$cmid]) && ($can['copy'] || $quizzes[$cmid]->existing === null),
-        ARRAY_FILTER_USE_BOTH));
+        ARRAY_FILTER_USE_BOTH
+    ));
 
     // Run it in the background and come back here, where the import is listed.
     $total = quiz_inspector::total(array_map(fn($cmid) => $plans[$cmid][$mode], $cmids));

@@ -27,7 +27,6 @@ namespace local_quizimport\local;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class quiz_inspector {
-
     /**
      * The quiz's slots, by slot number.
      *
@@ -180,7 +179,9 @@ class quiz_inspector {
         }
         [$insql, $params] = $DB->get_in_or_equal(array_values(array_unique($categoryids)));
         return $DB->count_records_sql(
-            "SELECT COUNT(1) FROM {question_bank_entries} qbe WHERE qbe.questioncategoryid $insql AND " . self::TOP_LEVEL, $params);
+            "SELECT COUNT(1) FROM {question_bank_entries} qbe WHERE qbe.questioncategoryid $insql AND " . self::TOP_LEVEL,
+            $params
+        );
     }
 
     /**
@@ -231,8 +232,13 @@ class quiz_inspector {
                         }
                     }
                 }
-                $answers = $DB->get_recordset_list('question_answers', 'question', $chunk, 'id',
-                    'id, question, answer, fraction, feedback');
+                $answers = $DB->get_recordset_list(
+                    'question_answers',
+                    'question',
+                    $chunk,
+                    'id',
+                    'id, question, answer, fraction, feedback'
+                );
                 foreach ($answers as $answer) {
                     $parts[(int) $answer->question][] = $clean($answer->answer) . '|' . round((float) $answer->fraction, 5)
                         . '|' . $clean($answer->feedback);
@@ -261,7 +267,8 @@ class quiz_inspector {
                    JOIN {question_versions} qv ON qv.questionid = q.id
                   WHERE qv.questionbankentryid = ?
                ORDER BY qv.version DESC",
-                [$fixed->entryid], IGNORE_MULTIPLE
+                [$fixed->entryid],
+                IGNORE_MULTIPLE
             );
             if ($question) {
                 $questions[] = $question;

@@ -77,6 +77,7 @@ final class importer_multi_test extends \advanced_testcase {
      *     question bank, the others' in their own banks; 'both': each quiz uses half its questions
      *     from the shared bank and half from its own bank.
      * @param bool $random The quizzes draw their questions at random instead of using them directly.
+     * @param int $count How many quizzes.
      * @return array The course and its quizzes.
      */
     private function create_template(string $bank, bool $random, int $count = 3): array {
@@ -111,8 +112,11 @@ final class importer_multi_test extends \advanced_testcase {
             };
             $category = $generator->create_question_category(['contextid' => $contextid, 'name' => $name]);
             for ($i = 1; $i <= self::PER_QUIZ; $i++) {
-                $question = $generator->create_question('truefalse', null,
-                    ['category' => $category->id, 'name' => "$name Q$i", 'questiontext' => "$name question $i"]);
+                $question = $generator->create_question(
+                    'truefalse',
+                    null,
+                    ['category' => $category->id, 'name' => "$name Q$i", 'questiontext' => "$name question $i"]
+                );
                 if (!$random) {
                     quiz_add_quiz_question($question->id, $quiz);
                 }
@@ -142,8 +146,11 @@ final class importer_multi_test extends \advanced_testcase {
         foreach (['shared' => $sharedcontextid, 'own' => \context_module::instance($quiz->cmid)->id] as $where => $contextid) {
             $category = $generator->create_question_category(['contextid' => $contextid, 'name' => "$name ($where)"]);
             for ($i = 1; $i <= $half; $i++) {
-                $question = $generator->create_question('truefalse', null,
-                    ['category' => $category->id, 'name' => "$name $where Q$i", 'questiontext' => "$name $where question $i"]);
+                $question = $generator->create_question(
+                    'truefalse',
+                    null,
+                    ['category' => $category->id, 'name' => "$name $where Q$i", 'questiontext' => "$name $where question $i"]
+                );
                 if (!$random) {
                     quiz_add_quiz_question($question->id, $quiz);
                 }
@@ -170,10 +177,14 @@ final class importer_multi_test extends \advanced_testcase {
         $generator = $this->getDataGenerator()->get_plugin_generator('core_question');
         $first = $this->getDataGenerator()->create_module('quiz', ['course' => $course->id, 'name' => 'Open Book Quiz#2']);
         $category = $generator->create_question_category(
-            ['contextid' => \context_module::instance($first->cmid)->id, 'name' => 'Open Book Quiz#2']);
+            ['contextid' => \context_module::instance($first->cmid)->id, 'name' => 'Open Book Quiz#2']
+        );
         for ($i = 1; $i <= self::PER_QUIZ; $i++) {
-            $question = $generator->create_question('truefalse', null,
-                ['category' => $category->id, 'name' => "Q$i", 'questiontext' => "Open Book Quiz#2 question $i"]);
+            $question = $generator->create_question(
+                'truefalse',
+                null,
+                ['category' => $category->id, 'name' => "Q$i", 'questiontext' => "Open Book Quiz#2 question $i"]
+            );
             if (!$random) {
                 quiz_add_quiz_question($question->id, $first);
             }
@@ -200,7 +211,9 @@ final class importer_multi_test extends \advanced_testcase {
                    JOIN {question_versions} qv ON qv.questionid = q.id
                    JOIN {question_bank_entries} qbe ON qbe.id = qv.questionbankentryid
                    JOIN {question_categories} qc ON qc.id = qbe.questioncategoryid
-                  WHERE qc.contextid = ?", [$contextid]);
+                  WHERE qc.contextid = ?",
+                [$contextid]
+            );
             foreach ($questions as $question) {
                 $DB->set_field('question', 'questiontext', "$name question " . substr($question->name, 1), ['id' => $question->id]);
                 \question_bank::notify_question_edited($question->id);
@@ -234,9 +247,12 @@ final class importer_multi_test extends \advanced_testcase {
                JOIN {question_categories} qc ON qc.id = qbe.questioncategoryid
                JOIN {context} x ON x.id = qc.contextid
               WHERE qr.usingcontextid = :quizctx AND qr.component = 'mod_quiz' AND qr.questionarea = 'slot'",
-            $params);
-        $sets = $DB->get_records('question_set_references',
-            ['usingcontextid' => $quizcontext->id, 'component' => 'mod_quiz', 'questionarea' => 'slot']);
+            $params
+        );
+        $sets = $DB->get_records(
+            'question_set_references',
+            ['usingcontextid' => $quizcontext->id, 'component' => 'mod_quiz', 'questionarea' => 'slot']
+        );
 
         $questions = 0;
         $outside = 0;
@@ -251,7 +267,8 @@ final class importer_multi_test extends \advanced_testcase {
             $categoryid = (int) ($filter['filter']['category']['values'][0] ?? 0);
             $context = $DB->get_record_sql(
                 "SELECT x.id, x.path FROM {question_categories} qc JOIN {context} x ON x.id = qc.contextid WHERE qc.id = ?",
-                [$categoryid]);
+                [$categoryid]
+            );
             $in = $context && ($context->id == $course->id || strpos($context->path, $course->path . '/') === 0)
                 && $set->questionscontextid == $context->id;
             if (!$in) {
@@ -318,15 +335,22 @@ final class importer_multi_test extends \advanced_testcase {
             foreach ([$together, $alone] as $course) {
                 $banks = $DB->count_records_sql(
                     "SELECT COUNT(1) FROM {course_modules} cm JOIN {modules} m ON m.id = cm.module AND m.name = 'qbank'
-                      WHERE cm.course = ? AND cm.deletioninprogress = 0", [$course->id]);
+                      WHERE cm.course = ? AND cm.deletioninprogress = 0",
+                    [$course->id]
+                );
                 $this->assertSame(0, $banks, 'question banks in the course');
             }
             foreach ($results as $result) {
-                $this->assertSame(self::PER_QUIZ, $DB->count_records_sql(
-                    "SELECT COUNT(1) FROM {question_bank_entries} qbe
+                $this->assertSame(
+                    self::PER_QUIZ,
+                    $DB->count_records_sql(
+                        "SELECT COUNT(1) FROM {question_bank_entries} qbe
                        JOIN {question_categories} qc ON qc.id = qbe.questioncategoryid
-                      WHERE qc.contextid = ?", [\context_module::instance($result->cmid)->id]),
-                    "$result->name: questions in its own bank");
+                      WHERE qc.contextid = ?",
+                        [\context_module::instance($result->cmid)->id]
+                    ),
+                    "$result->name: questions in its own bank"
+                );
             }
         }
 
@@ -336,7 +360,9 @@ final class importer_multi_test extends \advanced_testcase {
             "SELECT COUNT(1) FROM {question_bank_entries} qbe
                JOIN {question_categories} qc ON qc.id = qbe.questioncategoryid
                JOIN {context} x ON x.id = qc.contextid
-              WHERE x.id = ? OR x.path LIKE ?", [$context->id, $context->path . '/%']);
+              WHERE x.id = ? OR x.path LIKE ?",
+            [$context->id, $context->path . '/%']
+        );
         $this->assertSame(3 * self::PER_QUIZ, $entries, 'questions in the course');
     }
 
@@ -389,12 +415,23 @@ final class importer_multi_test extends \advanced_testcase {
              * @param array $warnings
              * @return \stdClass
              */
-            protected function import_flat(\stdClass $sourcecm, int $sourcecontextid, array $sourceslots,
-                    \stdClass $plan, int $newcmid, string $group, array $warnings): \stdClass {
+            protected function import_flat(
+                \stdClass $sourcecm,
+                int $sourcecontextid,
+                array $sourceslots,
+                \stdClass $plan,
+                int $newcmid,
+                string $group,
+                array $warnings
+            ): \stdClass {
                 global $DB;
                 $result = parent::import_flat($sourcecm, $sourcecontextid, $sourceslots, $plan, $newcmid, $group, $warnings);
-                $entries = $DB->get_fieldset_select('question_references', 'questionbankentryid', 'usingcontextid = ?',
-                    [\context_module::instance($newcmid)->id]);
+                $entries = $DB->get_fieldset_select(
+                    'question_references',
+                    'questionbankentryid',
+                    'usingcontextid = ?',
+                    [\context_module::instance($newcmid)->id]
+                );
                 foreach ($entries as $entryid) {
                     $DB->delete_records('question_bank_entries', ['id' => $entryid]);
                 }
@@ -411,7 +448,9 @@ final class importer_multi_test extends \advanced_testcase {
         }
         $this->assertFalse($DB->record_exists_sql(
             "SELECT 1 FROM {course_modules} cm JOIN {modules} m ON m.id = cm.module AND m.name = 'quiz'
-              WHERE cm.course = ? AND cm.deletioninprogress = 0", [$target->id]), 'the broken copy is removed');
+              WHERE cm.course = ? AND cm.deletioninprogress = 0",
+            [$target->id]
+        ), 'the broken copy is removed');
 
         // The next quiz of the same job is imported as usual.
         $result = $importer->import_quiz((int) $quizzes[1]->cmid);

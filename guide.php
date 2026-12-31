@@ -43,16 +43,21 @@ $importurl = new moodle_url('/local/quizimport/index.php', ['id' => $course->id]
 $str = fn(string $id, $a = null) => get_string('guide_' . $id, 'local_quizimport', $a);
 
 // A screenshot with its caption; $image is a file in pix/guide.
-$shot = function(string $image, string $alt, string $caption) use ($OUTPUT): string {
-    return html_writer::tag('figure',
-        html_writer::img($OUTPUT->image_url('guide/' . $image, 'local_quizimport'), $alt,
-            ['class' => 'lqi-shot', 'loading' => 'lazy'])
+$shot = function (string $image, string $alt, string $caption) use ($OUTPUT): string {
+    return html_writer::tag(
+        'figure',
+        html_writer::img(
+            $OUTPUT->image_url('guide/' . $image, 'local_quizimport'),
+            $alt,
+            ['class' => 'lqi-shot', 'loading' => 'lazy']
+        )
         . html_writer::tag('figcaption', $caption, ['class' => 'text-muted small mt-2']),
-        ['class' => 'lqi-figure']);
+        ['class' => 'lqi-figure']
+    );
 };
 
 // A row of small squares standing for questions; the first $used are "used by the quiz".
-$squares = function(int $count, int $used = 0): string {
+$squares = function (int $count, int $used = 0): string {
     $out = '';
     for ($i = 0; $i < $count; $i++) {
         $out .= html_writer::span('', 'lqi-sq' . ($i < $used ? ' lqi-used' : ''));
@@ -61,12 +66,14 @@ $squares = function(int $count, int $used = 0): string {
 };
 
 // One numbered step of the guide; $body is HTML.
-$step = function(int $number, string $title, string $body): string {
-    return html_writer::tag('section',
+$step = function (int $number, string $title, string $body): string {
+    return html_writer::tag(
+        'section',
         html_writer::div(html_writer::span($number, 'lqi-num', ['aria-hidden' => 'true'])
             . html_writer::tag('h3', $title, ['class' => 'h4 mb-0']), 'lqi-step-head')
         . html_writer::div($body, 'lqi-step-body'),
-        ['class' => 'lqi-step', 'id' => 'step' . $number]);
+        ['class' => 'lqi-step', 'id' => 'step' . $number]
+    );
 };
 
 echo $OUTPUT->header();
@@ -86,14 +93,23 @@ echo html_writer::div($startbutton, 'mb-4');
 
 // Step by step.
 echo html_writer::tag('h2', $str('steps'), ['class' => 'h5 mt-5']);
-echo $step(1, $str('step1_title'),
-    html_writer::tag('p', $str('step1')) . $shot('open', $str('step1_alt'), $str('step1_caption')));
-echo $step(2, $str('step2_title'),
-    html_writer::tag('p', $str('step2')) . $shot('course', $str('step2_alt'), $str('step2_caption')));
-echo $step(3, $str('step3_title'),
+echo $step(
+    1,
+    $str('step1_title'),
+    html_writer::tag('p', $str('step1')) . $shot('open', $str('step1_alt'), $str('step1_caption'))
+);
+echo $step(
+    2,
+    $str('step2_title'),
+    html_writer::tag('p', $str('step2')) . $shot('course', $str('step2_alt'), $str('step2_caption'))
+);
+echo $step(
+    3,
+    $str('step3_title'),
     html_writer::tag('p', $str('step3'))
     . html_writer::alist([$str('step3_line'), $str('step3_badge'), $str('step3_select')])
-    . $shot('quizzes', $str('step3_alt'), $str('step3_caption')));
+    . $shot('quizzes', $str('step3_alt'), $str('step3_caption'))
+);
 
 // Step 4, with the explainer of the two options.
 $compare = html_writer::div(
@@ -105,34 +121,53 @@ $compare = html_writer::div(
             . $squares(2, 2) . html_writer::div($str('compare_exact_desc'), 'small text-muted'), 'lqi-card lqi-result')
         . html_writer::div(html_writer::tag('h4', get_string('mode_all', 'local_quizimport'), ['class' => 'h6'])
             . $squares(20, 2) . html_writer::div($str('compare_all_desc'), 'small text-muted'), 'lqi-card lqi-result'),
-        'lqi-results'),
-    'lqi-compare', ['role' => 'group', 'aria-label' => $str('compare_label')]);
+        'lqi-results'
+    ),
+    'lqi-compare',
+    ['role' => 'group', 'aria-label' => $str('compare_label')]
+);
 $legend = html_writer::div(html_writer::span('', 'lqi-sq lqi-used', ['aria-hidden' => 'true'])
     . ' ' . $str('legend_used') . ' '
     . html_writer::span('', 'lqi-sq ms-3 ml-3', ['aria-hidden' => 'true']) . ' ' . $str('legend_other'), 'small text-muted mb-3');
 $random = html_writer::div(
     html_writer::tag('h4', $str('random_title'), ['class' => 'h6'])
-    . $squares(15, 15) . html_writer::div($str('random_desc'), 'small text-muted'), 'lqi-card lqi-random');
-echo $step(4, $str('step4_title'),
+    . $squares(15, 15) . html_writer::div($str('random_desc'), 'small text-muted'),
+    'lqi-card lqi-random'
+);
+echo $step(
+    4,
+    $str('step4_title'),
     html_writer::tag('p', $str('step4')) . $compare . $legend . $random
     . html_writer::tag('p', $str('step4_group'), ['class' => 'mt-3'])
     . html_writer::tag('p', $str('step4_total'))
-    . $shot('bring', $str('step4_alt'), $str('step4_caption')));
+    . $shot('bring', $str('step4_alt'), $str('step4_caption'))
+);
 
-echo $step(5, $str('step5_title'),
-    html_writer::tag('p', $str('step5')) . $shot('queued', $str('step5_alt'), $str('step5_caption')));
-echo $step(6, $str('step6_title'),
+echo $step(
+    5,
+    $str('step5_title'),
+    html_writer::tag('p', $str('step5')) . $shot('queued', $str('step5_alt'), $str('step5_caption'))
+);
+echo $step(
+    6,
+    $str('step6_title'),
     html_writer::tag('p', $str('step6'))
-    . html_writer::div($shot('notification', $str('step6_alt1'), $str('step6_caption1'))
-        . $shot('done', $str('step6_alt2'), $str('step6_caption2')), 'lqi-pair'));
+    . html_writer::div(
+        $shot('notification', $str('step6_alt1'), $str('step6_caption1'))
+        . $shot('done', $str('step6_alt2'), $str('step6_caption2')),
+        'lqi-pair'
+    )
+);
 
 // Questions people ask.
 echo html_writer::tag('h2', $str('faq'), ['class' => 'h5 mt-5']);
 foreach (['already', 'separate', 'where', 'organised', 'random', 'students', 'time', 'who', 'tour'] as $key) {
-    echo html_writer::tag('details',
+    echo html_writer::tag(
+        'details',
         html_writer::tag('summary', $str('faq_' . $key . '_q'))
         . html_writer::div($str('faq_' . $key . '_a'), 'mt-2'),
-        ['class' => 'lqi-faq']);
+        ['class' => 'lqi-faq']
+    );
 }
 
 // For administrators.

@@ -28,7 +28,6 @@ use local_quizimport\local\jobs;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class import_quizzes extends \core\task\adhoc_task {
-
     /**
      * Name shown in the task logs.
      *

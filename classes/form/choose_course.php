@@ -30,7 +30,6 @@ require_once($CFG->libdir . '/formslib.php');
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class choose_course extends \moodleform {
-
     /**
      * Form definition.
      */
@@ -39,14 +38,20 @@ class choose_course extends \moodleform {
         $mform->addElement('hidden', 'id');
         $mform->setType('id', PARAM_INT);
 
-        $mform->addElement('autocomplete', 'source', get_string('sourcecourse', 'local_quizimport'),
+        $mform->addElement(
+            'autocomplete',
+            'source',
+            get_string('sourcecourse', 'local_quizimport'),
             ['' => ''] + $this->_customdata['courses'],
-            ['noselectionstring' => get_string('choosecourse', 'local_quizimport')]);
+            ['noselectionstring' => get_string('choosecourse', 'local_quizimport')]
+        );
         $mform->setType('source', PARAM_INT);
         $mform->addRule('source', null, 'required', null, 'client');
         $mform->addHelpButton('source', 'sourcecourse', 'local_quizimport');
-        $mform->addElement('static', 'sourcedesc', '', \html_writer::div(get_string('sourcecourse_desc', 'local_quizimport'),
-            'text-muted small'));
+        $mform->addElement('static', 'sourcedesc', '', \html_writer::div(
+            get_string('sourcecourse_desc', 'local_quizimport'),
+            'text-muted small'
+        ));
 
         $this->add_action_buttons(true, get_string('next'));
     }

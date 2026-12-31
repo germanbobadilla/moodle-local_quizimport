@@ -176,8 +176,11 @@ function local_quizimport_next_group_number(int $courseid, string $pattern): int
  * @return string HTML
  */
 function local_quizimport_guide_link(int $courseid): string {
-    $link = html_writer::link(new moodle_url('/local/quizimport/guide.php', ['id' => $courseid]),
-        get_string('guidelink', 'local_quizimport'), ['class' => 'local-quizimport-guidelink']);
+    $link = html_writer::link(
+        new moodle_url('/local/quizimport/guide.php', ['id' => $courseid]),
+        get_string('guidelink', 'local_quizimport'),
+        ['class' => 'local-quizimport-guidelink']
+    );
     return html_writer::tag('p', get_string('guidenew', 'local_quizimport') . ' ' . $link);
 }
 
@@ -210,8 +213,10 @@ function local_quizimport_jobs_table(int $courseid): string {
         $when = userdate($job->timecreated, get_string('strftimedatetimeshort', 'langconfig'))
             . html_writer::div($user ? fullname($user) : '', 'text-muted small');
         $source = $DB->get_record('course', ['id' => $job->sourcecourseid], 'id, fullname');
-        $from = $source ? html_writer::link(new moodle_url('/course/view.php', ['id' => $source->id]),
-            format_string($source->fullname)) : '';
+        $from = $source ? html_writer::link(
+            new moodle_url('/course/view.php', ['id' => $source->id]),
+            format_string($source->fullname)
+        ) : '';
         $quizzes = count(json_decode($job->cmids, true)) . html_writer::div($modes[$job->mode] ?? '', 'text-muted small');
 
         $left = \local_quizimport\local\jobs::time_left($job);
@@ -243,8 +248,10 @@ function local_quizimport_jobs_table(int $courseid): string {
             }
             $ok = $job->status === \local_quizimport\local\jobs::DONE;
             $a->questions = format_float($questions, 0);
-            $status = html_writer::span(get_string('status_' . $job->status, 'local_quizimport'),
-                'badge ' . ($ok ? 'bg-success' : 'bg-danger'));
+            $status = html_writer::span(
+                get_string('status_' . $job->status, 'local_quizimport'),
+                'badge ' . ($ok ? 'bg-success' : 'bg-danger')
+            );
             if ($ok) {
                 $status .= html_writer::div(get_string('status_done_detail', 'local_quizimport', $a), 'small');
             }
@@ -257,8 +264,10 @@ function local_quizimport_jobs_table(int $courseid): string {
         . html_writer::tag('p', get_string('recentimports_intro', 'local_quizimport'), ['class' => 'text-muted']);
     if ($active) {
         $out .= html_writer::tag('p', get_string('activehelp', 'local_quizimport') . ' '
-            . html_writer::link(new moodle_url('/local/quizimport/index.php', ['id' => $courseid]),
-                get_string('refresh', 'local_quizimport')));
+            . html_writer::link(
+                new moodle_url('/local/quizimport/index.php', ['id' => $courseid]),
+                get_string('refresh', 'local_quizimport')
+            ));
     }
     return $out . html_writer::table($table);
 }

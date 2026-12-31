@@ -35,8 +35,11 @@ if ($hassiteconfig) {
         $settings->add(new admin_setting_heading(
             'local_quizimport/accessheading',
             get_string('accessheading', 'local_quizimport'),
-            get_string('accessheading_desc', 'local_quizimport',
-                (new moodle_url('/admin/roles/manage.php'))->out())
+            get_string(
+                'accessheading_desc',
+                'local_quizimport',
+                (new moodle_url('/admin/roles/manage.php'))->out()
+            )
         ));
         $settings->add(new admin_setting_configcheckbox(
             'local_quizimport/enabled',
@@ -92,7 +95,11 @@ if ($hassiteconfig) {
             get_string('grouppattern_default', 'local_quizimport'),
             PARAM_TEXT
         ));
-        $settings->hide_if('local_quizimport/grouppattern', 'local_quizimport/groupnaming', 'neq',
-            importer::GROUP_PATTERN);
+        $settings->hide_if(
+            'local_quizimport/grouppattern',
+            'local_quizimport/groupnaming',
+            'neq',
+            importer::GROUP_PATTERN
+        );
     }
 }

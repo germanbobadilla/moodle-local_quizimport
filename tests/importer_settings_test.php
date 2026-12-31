@@ -209,8 +209,12 @@ final class importer_settings_test extends \advanced_testcase {
      */
     private function used_category(int $cmid): \stdClass {
         global $DB;
-        $categoryid = $DB->get_field('question_bank_entries', 'questioncategoryid',
-            ['id' => $this->used_question($cmid)->entryid], MUST_EXIST);
+        $categoryid = $DB->get_field(
+            'question_bank_entries',
+            'questioncategoryid',
+            ['id' => $this->used_question($cmid)->entryid],
+            MUST_EXIST
+        );
         return $DB->get_record('question_categories', ['id' => $categoryid], '*', MUST_EXIST);
     }
 
@@ -260,8 +264,11 @@ final class importer_settings_test extends \advanced_testcase {
         // Another quiz in the same course, with a question of its own from the same category.
         $other = $this->getDataGenerator()->create_module('quiz', ['course' => $course->id]);
         $generator = $this->getDataGenerator()->get_plugin_generator('core_question');
-        $question = $generator->create_question('multichoice', 'one_of_four',
-            ['category' => $this->used_category((int) $quiz->cmid)->id, 'name' => 'Another question']);
+        $question = $generator->create_question(
+            'multichoice',
+            'one_of_four',
+            ['category' => $this->used_category((int) $quiz->cmid)->id, 'name' => 'Another question']
+        );
         quiz_add_quiz_question($question->id, $other);
         $target = $this->getDataGenerator()->create_course();
 

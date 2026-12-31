@@ -31,7 +31,6 @@ use local_quizimport\task\import_quizzes;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class jobs {
-
     /** Statuses. */
     public const QUEUED = 'queued';
     /** @var string */
@@ -64,8 +63,17 @@ class jobs {
      * @param array $groups cmid => name of the new category its categories go into ("Whole categories").
      * @return \stdClass The job, with its id.
      */
-    public static function queue(int $courseid, int $sourcecourseid, int $userid, string $mode, array $cmids,
-            \stdClass $total, array $separate = [], ?int $runasid = null, array $groups = []): \stdClass {
+    public static function queue(
+        int $courseid,
+        int $sourcecourseid,
+        int $userid,
+        string $mode,
+        array $cmids,
+        \stdClass $total,
+        array $separate = [],
+        ?int $runasid = null,
+        array $groups = []
+    ): \stdClass {
         global $DB;
         $job = (object) [
             'courseid' => $courseid,
@@ -130,7 +138,8 @@ class jobs {
                     } catch (\Throwable $e) {
                         $name = $DB->get_field_sql(
                             "SELECT q.name FROM {quiz} q JOIN {course_modules} cm ON cm.instance = q.id WHERE cm.id = ?",
-                            [$cmid]) ?: (string) $cmid;
+                            [$cmid]
+                        ) ?: (string) $cmid;
                         $results[] = (object) ['name' => format_string($name), 'error' => $e->getMessage()];
                     }
                 }
@@ -182,9 +191,15 @@ class jobs {
      */
     public static function seconds_per_question(): float {
         global $DB;
-        $recent = $DB->get_records_select('local_quizimport_jobs',
+        $recent = $DB->get_records_select(
+            'local_quizimport_jobs',
             "status = :done AND questions > 0 AND timestarted IS NOT NULL AND timefinished IS NOT NULL",
-            ['done' => self::DONE], 'timefinished DESC', 'id, cmids, questions, timestarted, timefinished', 0, 20);
+            ['done' => self::DONE],
+            'timefinished DESC',
+            'id, cmids, questions, timestarted, timefinished',
+            0,
+            20
+        );
         $seconds = 0;
         $questions = 0;
         foreach ($recent as $job) {
@@ -213,9 +228,11 @@ class jobs {
         if ($job->status !== self::QUEUED) {
             return null;
         }
-        $ahead = $DB->get_records_select('local_quizimport_jobs',
+        $ahead = $DB->get_records_select(
+            'local_quizimport_jobs',
             "courseid = :courseid AND status IN ('queued', 'running') AND id < :id",
-            ['courseid' => $job->courseid, 'id' => $job->id]);
+            ['courseid' => $job->courseid, 'id' => $job->id]
+        );
         $wait = self::CRON_WAIT;
         foreach ($ahead as $other) {
             $wait += self::time_left($other) ?? 0;

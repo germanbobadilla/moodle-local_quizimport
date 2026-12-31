@@ -48,7 +48,6 @@ use question_bank;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class importer {
-
     /** Bring the questions the quiz uses, plus whole categories for random slots. */
     public const MODE_EXACT = 'exact';
 
@@ -167,8 +166,14 @@ class importer {
      * @param string[] $warnings
      * @return \stdClass As import_quiz().
      */
-    protected function import_plain(\stdClass $sourcecm, array $sourceslots, \stdClass $plan, int $newcmid,
-            bool $separate, array $warnings): \stdClass {
+    protected function import_plain(
+        \stdClass $sourcecm,
+        array $sourceslots,
+        \stdClass $plan,
+        int $newcmid,
+        bool $separate,
+        array $warnings
+    ): \stdClass {
         global $DB;
         $since = $this->since;
         $group = null;
@@ -196,8 +201,11 @@ class importer {
         }
         foreach ($plan->complete as $categoryid) {
             if (!$this->map_category($categoryid, $map)) {
-                $warnings[] = get_string('warning_categorynotmapped', 'local_quizimport',
-                    format_string($DB->get_field('question_categories', 'name', ['id' => $categoryid])));
+                $warnings[] = get_string(
+                    'warning_categorynotmapped',
+                    'local_quizimport',
+                    format_string($DB->get_field('question_categories', 'name', ['id' => $categoryid]))
+                );
             }
         }
 
@@ -244,7 +252,9 @@ class importer {
                        JOIN {question_versions} qv ON qv.questionid = q.id
                       WHERE qv.questionbankentryid = ?
                    ORDER BY qv.version DESC",
-                    [$entry->id], IGNORE_MULTIPLE);
+                    [$entry->id],
+                    IGNORE_MULTIPLE
+                );
                 $key = $latest ? self::question_key($latest) : '';
                 if (!isset($seen[$categoryid][$key])) {
                     $seen[$categoryid][$key] = true;
@@ -270,7 +280,7 @@ class importer {
         $reused = count(array_filter($finalslots['fixed'], fn($f) => $f->entryid <= $since->entry))
             + count(array_filter($finalslots['random'], fn($r) => $r->categoryid <= $since->category));
         $categories = array_unique(array_values($map));
-        $questions = count(array_filter(array_keys($keepentries), function($id) use ($DB, $completetargets) {
+        $questions = count(array_filter(array_keys($keepentries), function ($id) use ($DB, $completetargets) {
             $categoryid = (int) $DB->get_field('question_bank_entries', 'questioncategoryid', ['id' => $id]);
             return !isset($completetargets[$categoryid]);
         }));
@@ -319,8 +329,15 @@ class importer {
      * @param string[] $warnings
      * @return \stdClass As import_quiz().
      */
-    protected function import_flat(\stdClass $sourcecm, int $sourcecontextid, array $sourceslots, \stdClass $plan,
-            int $newcmid, string $group, array $warnings): \stdClass {
+    protected function import_flat(
+        \stdClass $sourcecm,
+        int $sourcecontextid,
+        array $sourceslots,
+        \stdClass $plan,
+        int $newcmid,
+        string $group,
+        array $warnings
+    ): \stdClass {
         global $DB;
         $since = $this->since;
         $quizcontextid = context_module::instance($newcmid)->id;
@@ -330,15 +347,17 @@ class importer {
         // The categories that come, without the source quiz's own bank (restored with the quiz):
         // those that come whole, and (exact mode) those holding the questions fixed slots use.
         $fixedcategories = array_map(fn($f) => (int) $f->categoryid, $sourceslots['fixed']);
-        $categories = array_values(array_filter(array_unique(array_merge($plan->complete, $fixedcategories)),
-            fn($id) => $contextof($id) !== $sourcecontextid));
+        $categories = array_values(array_filter(
+            array_unique(array_merge($plan->complete, $fixedcategories)),
+            fn($id) => $contextof($id) !== $sourcecontextid
+        ));
         $whole = array_fill_keys($plan->complete, true);
         // Where each source category's questions go: the nearest category containing everything
         // the quiz uses becomes $group, and the categories below it keep their names and places.
         $destination = [];
         $flat = null;
         if ($categories) {
-            $ancestors = function(int $id) use ($DB): array {
+            $ancestors = function (int $id) use ($DB): array {
                 $chain = [];
                 $category = $DB->get_record('question_categories', ['id' => $id]);
                 while ($category) {
@@ -363,7 +382,7 @@ class importer {
             $group = $flat->name;
             $destination[$root] = (int) $flat->id;
 
-            $mirror = function(int $id) use (&$mirror, &$destination, $bank, $DB): int {
+            $mirror = function (int $id) use (&$mirror, &$destination, $bank, $DB): int {
                 if (isset($destination[$id])) {
                     return $destination[$id];
                 }
@@ -430,8 +449,12 @@ class importer {
             if (!$missing) {
                 continue;
             }
-            $taken = $DB->get_fieldset_select('question_bank_entries', 'idnumber',
-                'questioncategoryid = ? AND idnumber IS NOT NULL', [$target]);
+            $taken = $DB->get_fieldset_select(
+                'question_bank_entries',
+                'idnumber',
+                'questioncategoryid = ? AND idnumber IS NOT NULL',
+                [$target]
+            );
             foreach ($missing as $question) {
                 if ($question->idnumber !== null && in_array($question->idnumber, $taken)) {
                     $question->idnumber = null;
@@ -439,8 +462,11 @@ class importer {
             }
             $newids = xml_copier::copy(array_values($missing), $target, $this->course);
             if ($newids === null || count($newids) !== count($missing)) {
-                $warnings[] = get_string('warning_xmlcopy', 'local_quizimport',
-                    format_string($DB->get_field('question_categories', 'name', ['id' => $id])));
+                $warnings[] = get_string(
+                    'warning_xmlcopy',
+                    'local_quizimport',
+                    format_string($DB->get_field('question_categories', 'name', ['id' => $id]))
+                );
             }
             foreach (array_keys($missing) as $i => $sourceentry) {
                 if (!isset($newids[$i])) {
@@ -459,14 +485,17 @@ class importer {
                FROM {question_references} qr
                JOIN {quiz_slots} s ON s.id = qr.itemid
               WHERE qr.usingcontextid = ? AND qr.component = 'mod_quiz' AND qr.questionarea = 'slot'",
-            [$quizcontextid]);
+            [$quizcontextid]
+        );
         foreach ($sourceslots['fixed'] as $slot => $fixed) {
             if ($contextof((int) $fixed->categoryid) === $sourcecontextid || !isset($refs[$slot])) {
                 continue;
             }
             if (isset($map[(int) $fixed->entryid])) {
-                $DB->update_record('question_references',
-                    (object) ['id' => $refs[$slot]->id, 'questionbankentryid' => $map[(int) $fixed->entryid], 'version' => null]);
+                $DB->update_record(
+                    'question_references',
+                    (object) ['id' => $refs[$slot]->id, 'questionbankentryid' => $map[(int) $fixed->entryid], 'version' => null]
+                );
             }
         }
         $sets = $DB->get_records_sql(
@@ -474,7 +503,8 @@ class importer {
                FROM {question_set_references} qsr
                JOIN {quiz_slots} s ON s.id = qsr.itemid
               WHERE qsr.usingcontextid = ? AND qsr.component = 'mod_quiz' AND qsr.questionarea = 'slot'",
-            [$quizcontextid]);
+            [$quizcontextid]
+        );
         foreach ($sourceslots['random'] as $slot => $random) {
             if (!isset($sets[$slot], $destination[$random->categoryid])) {
                 continue;
@@ -499,7 +529,8 @@ class importer {
                FROM {question_bank_entries} qbe
                JOIN {question_categories} qc ON qc.id = qbe.questioncategoryid
               WHERE qbe.id > :since AND qc.contextid $ctxsql AND " . quiz_inspector::TOP_LEVEL,
-            ['since' => $since->entry] + $ctxparams);
+            ['since' => $since->entry] + $ctxparams
+        );
         if ($this->mode === self::MODE_EXACT) {
             // The restore brings the source quiz's own bank whole, and other quizzes' questions can
             // be kept there. Only the questions this copy uses stay: those its fixed slots use, and
@@ -528,7 +559,9 @@ class importer {
         $own = $DB->get_fieldset_select('question_categories', 'id', 'contextid = ?', [$quizcontextid]);
         $elsewhere = array_filter(array_unique($map), fn($entryid) => (int) $DB->get_field_sql(
             "SELECT qc.contextid FROM {question_bank_entries} qbe JOIN {question_categories} qc ON qc.id = qbe.questioncategoryid
-              WHERE qbe.id = ?", [$entryid]) !== $quizcontextid);
+              WHERE qbe.id = ?",
+            [$entryid]
+        ) !== $quizcontextid);
         return (object) [
             'name' => format_string($sourcecm->name),
             'sourcecmid' => (int) $sourcecm->id,
@@ -565,9 +598,12 @@ class importer {
                FROM {question_bank_entries} qbe
                JOIN {question_categories} qc ON qc.id = qbe.questioncategoryid
               WHERE qbe.id > :since AND qc.contextid = :contextid AND " . quiz_inspector::TOP_LEVEL,
-            ['since' => $sinceentry, 'contextid' => $quizcontextid]);
-        return array_keys(array_filter($entries,
-            fn($entry) => !isset($used[(int) $entry->id]) && !isset($pools[(int) $entry->questioncategoryid])));
+            ['since' => $sinceentry, 'contextid' => $quizcontextid]
+        );
+        return array_keys(array_filter(
+            $entries,
+            fn($entry) => !isset($used[(int) $entry->id]) && !isset($pools[(int) $entry->questioncategoryid])
+        ));
     }
 
     /**
@@ -656,8 +692,12 @@ class importer {
     protected function free_name(string $name, int $parentid): string {
         global $DB;
         // Categories the restore has just created are removed at the end: they don't count.
-        $taken = $DB->get_fieldset_select('question_categories', 'name', 'parent = ? AND id <= ?',
-            [$parentid, $this->since->category]);
+        $taken = $DB->get_fieldset_select(
+            'question_categories',
+            'name',
+            'parent = ? AND id <= ?',
+            [$parentid, $this->since->category]
+        );
         $taken = array_flip(array_map(fn($other) => \core_text::strtolower(trim($other)), $taken));
         $free = \core_text::substr($name, 0, 255);
         for ($number = 2; isset($taken[\core_text::strtolower(trim($free))]); $number++) {
@@ -680,14 +720,24 @@ class importer {
         $top = question_get_top_category($contextid, true);
         $contextname = \context::instance_by_id($contextid)->get_context_name(false, true);
         $name = shorten_text(get_string('defaultfor', 'question', $contextname), 255);
-        $default = $DB->get_record('question_categories', ['contextid' => $contextid, 'parent' => $top->id, 'name' => $name],
-            '*', IGNORE_MULTIPLE);
+        $default = $DB->get_record(
+            'question_categories',
+            ['contextid' => $contextid, 'parent' => $top->id, 'name' => $name],
+            '*',
+            IGNORE_MULTIPLE
+        );
         if (!$default) {
             // Named after an earlier name of the course or bank: any "Default for ..." at the top.
             $prefix = $DB->sql_like_escape(get_string('defaultfor', 'question', '')) . '%';
-            $default = $DB->get_records_select('question_categories',
-                'contextid = ? AND parent = ? AND ' . $DB->sql_like('name', '?'), [$contextid, $top->id, $prefix],
-                'sortorder, id', '*', 0, 1);
+            $default = $DB->get_records_select(
+                'question_categories',
+                'contextid = ? AND parent = ? AND ' . $DB->sql_like('name', '?'),
+                [$contextid, $top->id, $prefix],
+                'sortorder, id',
+                '*',
+                0,
+                1
+            );
             $default = $default ? reset($default) : null;
         }
         return $default ?: $this->create_category((object) [
@@ -708,11 +758,18 @@ class importer {
      */
     protected function show_entry(int $entryid): void {
         global $DB;
-        $latest = $DB->get_field_sql("SELECT id FROM {question_versions} WHERE questionbankentryid = ? ORDER BY version DESC",
-            [$entryid], IGNORE_MULTIPLE);
+        $latest = $DB->get_field_sql(
+            "SELECT id FROM {question_versions} WHERE questionbankentryid = ? ORDER BY version DESC",
+            [$entryid],
+            IGNORE_MULTIPLE
+        );
         if ($latest) {
-            $DB->set_field('question_versions', 'status',
-                \core_question\local\bank\question_version_status::QUESTION_STATUS_READY, ['id' => $latest]);
+            $DB->set_field(
+                'question_versions',
+                'status',
+                \core_question\local\bank\question_version_status::QUESTION_STATUS_READY,
+                ['id' => $latest]
+            );
         }
     }
 
@@ -730,15 +787,27 @@ class importer {
         require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
         require_once($CFG->libdir . '/filelib.php');
 
-        $bc = new \backup_controller(\backup::TYPE_1ACTIVITY, $cmid, \backup::FORMAT_MOODLE,
-            \backup::INTERACTIVE_NO, \backup::MODE_IMPORT, $this->userid);
+        $bc = new \backup_controller(
+            \backup::TYPE_1ACTIVITY,
+            $cmid,
+            \backup::FORMAT_MOODLE,
+            \backup::INTERACTIVE_NO,
+            \backup::MODE_IMPORT,
+            $this->userid
+        );
         $backupid = $bc->get_backupid();
         $basepath = $bc->get_plan()->get_basepath();
         $bc->execute_plan();
         $bc->destroy();
 
-        $rc = new \restore_controller($backupid, $this->course->id, \backup::INTERACTIVE_NO,
-            \backup::MODE_IMPORT, $this->userid, \backup::TARGET_CURRENT_ADDING);
+        $rc = new \restore_controller(
+            $backupid,
+            $this->course->id,
+            \backup::INTERACTIVE_NO,
+            \backup::MODE_IMPORT,
+            $this->userid,
+            \backup::TARGET_CURRENT_ADDING
+        );
         try {
             if (!$rc->execute_precheck()) {
                 $results = $rc->get_precheck_results();
@@ -853,8 +922,12 @@ class importer {
         }
         foreach ($bycategory as $sourcecatid => $catrefs) {
             $targetcatid = $this->local_category($sourcecatid);
-            [$entries, $count] = $this->copy_entries($sourcecatid, $targetcatid,
-                array_unique(array_map(fn($r) => (int) $r->questionbankentryid, $catrefs)), $warnings);
+            [$entries, $count] = $this->copy_entries(
+                $sourcecatid,
+                $targetcatid,
+                array_unique(array_map(fn($r) => (int) $r->questionbankentryid, $catrefs)),
+                $warnings
+            );
             $copied += $count;
             foreach ($catrefs as $ref) {
                 if (isset($entries[(int) $ref->questionbankentryid])) {
@@ -869,8 +942,10 @@ class importer {
         }
 
         // Random slots.
-        $sets = $DB->get_records('question_set_references',
-            ['usingcontextid' => $quizcontextid, 'component' => 'mod_quiz', 'questionarea' => 'slot']);
+        $sets = $DB->get_records(
+            'question_set_references',
+            ['usingcontextid' => $quizcontextid, 'component' => 'mod_quiz', 'questionarea' => 'slot']
+        );
         foreach ($sets as $set) {
             [$sourcecatid] = quiz_inspector::parse_filter($set->filtercondition);
             $category = $sourcecatid ? $DB->get_record('question_categories', ['id' => $sourcecatid]) : null;
@@ -989,8 +1064,12 @@ class importer {
         if (!$missing) {
             return [$map, 0];
         }
-        $taken = $DB->get_fieldset_select('question_bank_entries', 'idnumber',
-            'questioncategoryid = ? AND idnumber IS NOT NULL', [$targetid]);
+        $taken = $DB->get_fieldset_select(
+            'question_bank_entries',
+            'idnumber',
+            'questioncategoryid = ? AND idnumber IS NOT NULL',
+            [$targetid]
+        );
         foreach ($missing as $question) {
             if ($question->idnumber !== null && in_array($question->idnumber, $taken)) {
                 $question->idnumber = null;
@@ -998,14 +1077,20 @@ class importer {
         }
         $newids = xml_copier::copy(array_values($missing), $targetid, $this->course);
         if ($newids === null || count($newids) !== count($missing)) {
-            $warnings[] = get_string('warning_xmlcopy', 'local_quizimport',
-                format_string($DB->get_field('question_categories', 'name', ['id' => $sourceid])));
+            $warnings[] = get_string(
+                'warning_xmlcopy',
+                'local_quizimport',
+                format_string($DB->get_field('question_categories', 'name', ['id' => $sourceid]))
+            );
         }
         // The import keeps the export's order.
         foreach (array_keys($missing) as $i => $sourceentry) {
             if (isset($newids[$i])) {
-                $map[$sourceentry] = (int) $DB->get_field('question_versions', 'questionbankentryid',
-                    ['questionid' => $newids[$i]]);
+                $map[$sourceentry] = (int) $DB->get_field(
+                    'question_versions',
+                    'questionbankentryid',
+                    ['questionid' => $newids[$i]]
+                );
             }
         }
         return [$map, count($newids ?? [])];
@@ -1029,15 +1114,21 @@ class importer {
             $present[$question->stamp] = true;
             $present[self::question_key($question)] = true;
         }
-        $missing = array_filter($this->questions_in($sourceid, true),
-            fn($q) => !isset($present[$q->stamp]) && !isset($present[self::question_key($q)]));
+        $missing = array_filter(
+            $this->questions_in($sourceid, true),
+            fn($q) => !isset($present[$q->stamp]) && !isset($present[self::question_key($q)])
+        );
         if (!$missing) {
             return 0;
         }
 
         // An idnumber must be unique within a category; drop the ones already taken there.
-        $taken = $DB->get_fieldset_select('question_bank_entries', 'idnumber',
-            'questioncategoryid = ? AND idnumber IS NOT NULL', [$targetid]);
+        $taken = $DB->get_fieldset_select(
+            'question_bank_entries',
+            'idnumber',
+            'questioncategoryid = ? AND idnumber IS NOT NULL',
+            [$targetid]
+        );
         foreach ($missing as $question) {
             if ($question->idnumber !== null && in_array($question->idnumber, $taken)) {
                 $question->idnumber = null;
@@ -1046,8 +1137,11 @@ class importer {
 
         $copied = xml_copier::copy(array_values($missing), $targetid, $this->course);
         if ($copied === null) {
-            $warnings[] = get_string('warning_xmlcopy', 'local_quizimport',
-                format_string($DB->get_field('question_categories', 'name', ['id' => $sourceid])));
+            $warnings[] = get_string(
+                'warning_xmlcopy',
+                'local_quizimport',
+                format_string($DB->get_field('question_categories', 'name', ['id' => $sourceid]))
+            );
         }
         return count($copied ?? []);
     }
@@ -1172,17 +1266,22 @@ class importer {
                    JOIN {question_versions} qv ON qv.questionid = q.id
                   WHERE qv.questionbankentryid = ?
                ORDER BY qv.version DESC",
-                [$ref->questionbankentryid], IGNORE_MULTIPLE
+                [$ref->questionbankentryid],
+                IGNORE_MULTIPLE
             );
             $match = $latest ? ($byquestion[current(quiz_inspector::exact_keys([$latest]))] ?? null) : null;
             if ($match) {
-                $DB->update_record('question_references',
-                    (object) ['id' => $ref->id, 'questionbankentryid' => $match, 'version' => null]);
+                $DB->update_record(
+                    'question_references',
+                    (object) ['id' => $ref->id, 'questionbankentryid' => $match, 'version' => null]
+                );
             }
         }
 
-        $sets = $DB->get_records('question_set_references',
-            ['usingcontextid' => $quizcontextid, 'component' => 'mod_quiz', 'questionarea' => 'slot']);
+        $sets = $DB->get_records(
+            'question_set_references',
+            ['usingcontextid' => $quizcontextid, 'component' => 'mod_quiz', 'questionarea' => 'slot']
+        );
         foreach ($sets as $set) {
             [$categoryid] = quiz_inspector::parse_filter($set->filtercondition);
             $category = $categoryid ? $DB->get_record('question_categories', ['id' => $categoryid]) : null;
@@ -1191,9 +1290,11 @@ class importer {
             }
             $keys = array_map([self::class, 'question_key'], $this->questions_in((int) $category->id, false));
             $match = null;
-            $candidates = $DB->get_records_select('question_categories',
+            $candidates = $DB->get_records_select(
+                'question_categories',
                 "id <= :since AND contextid $ctxsql AND (stamp = :stamp OR name = :name)",
-                ['since' => $this->since->category, 'stamp' => $category->stamp, 'name' => $category->name] + $ctxparams);
+                ['since' => $this->since->category, 'stamp' => $category->stamp, 'name' => $category->name] + $ctxparams
+            );
             foreach ($candidates as $candidate) {
                 $shared = count(array_intersect_key(array_flip($keys), $bycategory[(int) $candidate->id] ?? []));
                 if ($candidate->stamp === $category->stamp || $shared > 0) {
@@ -1231,9 +1332,12 @@ class importer {
         if (!isset($this->freshroots[$contextid]) && !$this->separate) {
             // A named group ("Week 3") joins a top-level category of the same name if there is one.
             $top = question_get_top_category($contextid, true);
-            $same = $DB->get_record('question_categories',
+            $same = $DB->get_record(
+                'question_categories',
                 ['contextid' => $contextid, 'parent' => $top->id, 'name' => \core_text::substr($this->freshname, 0, 255)],
-                'id', IGNORE_MULTIPLE);
+                'id',
+                IGNORE_MULTIPLE
+            );
             if ($same) {
                 $this->freshroots[$contextid] = (int) $same->id;
             }
@@ -1331,7 +1435,9 @@ class importer {
                JOIN {question_bank_entries} qbe ON qbe.id = qv.questionbankentryid
                JOIN {question_categories} qc ON qc.id = qbe.questioncategoryid
               WHERE q.id = ?",
-            [$questionid], IGNORE_MULTIPLE);
+            [$questionid],
+            IGNORE_MULTIPLE
+        );
         if (!$row) {
             return;
         }
@@ -1443,7 +1549,8 @@ class importer {
                FROM {course_modules} cm
                JOIN {modules} m ON m.id = cm.module
               WHERE cm.course = ? AND cm.deletioninprogress = 0",
-            [$this->course->id]);
+            [$this->course->id]
+        );
         foreach ($cms as $cm) {
             if (plugin_supports('mod', $cm->modname, FEATURE_PUBLISHES_QUESTIONS, false)) {
                 $ids[] = context_module::instance($cm->id)->id;

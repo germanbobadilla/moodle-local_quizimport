@@ -39,7 +39,6 @@ require_once($CFG->libdir . '/formslib.php');
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class select_quizzes extends \moodleform {
-
     /**
      * Form definition.
      */
@@ -53,10 +52,14 @@ class select_quizzes extends \moodleform {
         $mform->setType('source', PARAM_INT);
 
         $mform->addElement('header', 'quizzesheader', get_string('quizzes', 'local_quizimport'));
-        $mform->addElement('static', 'quizzesintro', '',
+        $mform->addElement(
+            'static',
+            'quizzesintro',
+            '',
             \html_writer::tag('strong', get_string('quizzes_intro', 'local_quizimport'))
             . \html_writer::tag('p', get_string('quizzes_explain', 'local_quizimport'), ['class' => 'mt-2 mb-1'])
-            . \html_writer::tag('p', get_string('quizzes_legend', 'local_quizimport'), ['class' => 'text-muted small mb-0']));
+            . \html_writer::tag('p', get_string('quizzes_legend', 'local_quizimport'), ['class' => 'text-muted small mb-0'])
+        );
         $can = $data['can'];
         foreach ($data['quizzes'] as $cmid => $quiz) {
             // Without whole categories, only the count for the questions the quiz uses matters.
@@ -67,8 +70,10 @@ class select_quizzes extends \moodleform {
             if ($quiz->existing !== null) {
                 // Already in this course: left unticked; ticking it brings a separate copy, for
                 // those who may import copies. For the others it can't be ticked.
-                $badge = \html_writer::span(get_string('alreadyhere', 'local_quizimport', $quiz->existing),
-                    'badge bg-warning text-dark local-quizimport-already');
+                $badge = \html_writer::span(
+                    get_string('alreadyhere', 'local_quizimport', $quiz->existing),
+                    'badge bg-warning text-dark local-quizimport-already'
+                );
                 $desc = $can['copy'] ? 'alreadyhere_desc' : 'alreadyhere_nocopy';
                 $label .= \html_writer::div($badge . ' ' . get_string($desc, 'local_quizimport', $quiz), 'small mt-1');
                 if (!$can['copy']) {
@@ -87,8 +92,12 @@ class select_quizzes extends \moodleform {
             foreach ($modes as $value => $string) {
                 $label = \html_writer::tag('strong', get_string($string, 'local_quizimport'));
                 $mform->addElement('radio', 'mode', '', $label, $value);
-                $mform->addElement('static', "{$string}_desc", '',
-                    \html_writer::div(get_string("{$string}_desc", 'local_quizimport'), 'text-muted small ms-4 ml-4'));
+                $mform->addElement(
+                    'static',
+                    "{$string}_desc",
+                    '',
+                    \html_writer::div(get_string("{$string}_desc", 'local_quizimport'), 'text-muted small ms-4 ml-4')
+                );
             }
             $mform->setDefault('mode', $data['defaultmode']);
         } else {
@@ -105,11 +114,16 @@ class select_quizzes extends \moodleform {
         $this->define_group_names($data);
 
         // Filled in by the page's script as quizzes are ticked; see index.php.
-        $mform->addElement('html', \html_writer::div(get_string('summary_none', 'local_quizimport'),
-            'local-quizimport-summary alert alert-info mt-3', ['id' => 'local-quizimport-summary', 'aria-live' => 'polite']));
+        $mform->addElement('html', \html_writer::div(
+            get_string('summary_none', 'local_quizimport'),
+            'local-quizimport-summary alert alert-info mt-3',
+            ['id' => 'local-quizimport-summary', 'aria-live' => 'polite']
+        ));
 
-        $mform->addElement('static', 'submitnote', '', \html_writer::div(get_string('submit_note', 'local_quizimport'),
-            'text-muted small'));
+        $mform->addElement('static', 'submitnote', '', \html_writer::div(
+            get_string('submit_note', 'local_quizimport'),
+            'text-muted small'
+        ));
         $this->add_action_buttons(true, get_string('importselected', 'local_quizimport'));
     }
 
@@ -121,8 +135,12 @@ class select_quizzes extends \moodleform {
      */
     protected function define_group_names(array $data): void {
         $mform = $this->_form;
-        $mform->addElement('static', 'groupsintro', get_string('groups', 'local_quizimport'),
-            \html_writer::div(get_string('groups_intro', 'local_quizimport'), 'alert alert-secondary mb-0'));
+        $mform->addElement(
+            'static',
+            'groupsintro',
+            get_string('groups', 'local_quizimport'),
+            \html_writer::div(get_string('groups_intro', 'local_quizimport'), 'alert alert-secondary mb-0')
+        );
         foreach ($data['quizzes'] as $cmid => $quiz) {
             $mform->addElement('text', "groupname[$cmid]", $quiz->name, ['size' => 50, 'maxlength' => 255]);
             $mform->setType("groupname[$cmid]", PARAM_TEXT);
@@ -151,8 +169,10 @@ class select_quizzes extends \moodleform {
         }
         $can = $this->_customdata['can'];
         // Quizzes already here count only for those who may import copies (see index.php).
-        $ticked = array_values(array_filter(array_keys(array_filter($data['quizzes'] ?? [])),
-            fn($cmid) => $can['copy'] || ($this->_customdata['quizzes'][$cmid]->existing ?? null) === null));
+        $ticked = array_values(array_filter(
+            array_keys(array_filter($data['quizzes'] ?? [])),
+            fn($cmid) => $can['copy'] || ($this->_customdata['quizzes'][$cmid]->existing ?? null) === null
+        ));
         // Each imported quiz needs a name for its category (fixed names are always filled in).
         if ($can['rename']) {
             foreach ($ticked as $cmid) {

@@ -24,7 +24,6 @@ namespace local_quizimport\local;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class tour {
-
     /**
      * Install the tour, replacing the one an earlier version installed. Admins can then edit,
      * disable or reset it in Site administration > Appearance > User tours.
