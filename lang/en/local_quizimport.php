@@ -124,7 +124,6 @@ $string['guidelink'] = 'Read the step-by-step guide';
 $string['guidenew'] = 'New here?';
 $string['importfrom'] = 'Import quizzes from {$a}';
 $string['importheading'] = 'What comes with each quiz';
-$string['importedquestions'] = 'Imported questions';
 $string['importing_failed'] = '{$a->name}: not imported. {$a->error}';
 $string['importing_quiz'] = '{$a->name}: {$a->questions} questions in {$a->categories} categories copied.';
 $string['importquizzes'] = 'Import quizzes';

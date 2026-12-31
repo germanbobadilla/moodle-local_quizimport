@@ -102,15 +102,15 @@ Each quiz's questions go into a new category inside the bank's default category 
   the new category, with their own names.
 * If a category with that name already exists there, it is not touched: a new one is made with a
   number after the name, "Week 3 (2)".
-* Quizzes given the same name in one import share the new category.
+* Quizzes given the same name in one import share the new category on Moodle 4.5. On 5.x each
+  quiz gets a category of that name in its own bank.
 
 Which bank they go into:
 
-* Questions from the quiz's own question bank (Moodle 5.0 and later) stay in the copied quiz's
-  bank, and so do questions it uses from another quiz's own bank.
-* Questions from a shared bank outside the course go to a question bank activity in the target
-  course with the same name, reused by later imports (Moodle 5.0 and later).
-* On Moodle 4.5, they go to the course question bank.
+* Moodle 5.0 and later: always the copied quiz's own bank, wherever the questions come from (a
+  shared question bank, the quiz's own bank or another quiz's). An import never adds a question
+  bank to the course.
+* Moodle 4.5: the course question bank.
 
 ### Questions and quizzes already in the course
 

@@ -1,5 +1,17 @@
 # Changes
 
+## 0.8.3 (2026-12-30)
+
+- Every quiz is imported the same way, wherever its questions are: on Moodle 5.x they go into a
+  category in the copied quiz's own bank. An import never adds a question bank activity to the
+  course, even when the questions come from a shared bank. On Moodle 4.5 they still go to the
+  course bank.
+- Because each copy keeps its own questions, importing a quiz again on 5.x brings its own copy
+  of the questions, and quizzes given the same category name each get that category in their own
+  bank.
+- Tested on the RC 240 template (17 quizzes in one job, questions in a shared bank and in a
+  quiz's own bank) and with tests for a 16-quiz job and quizzes using both kinds of bank.
+
 ## 0.8.2 (2026-12-30)
 
 - An imported quiz is checked before it counts as done: each of its question slots must reach

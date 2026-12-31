@@ -152,7 +152,8 @@ final class importer_settings_test extends \advanced_testcase {
     }
 
     /**
-     * A question that is the same in everything is still reused, not copied again.
+     * On Moodle 4.5, a question that is the same in everything is reused from the course bank, not
+     * copied again. On 5.x every copied quiz keeps its own questions in its own bank.
      *
      * @dataProvider plain_modes_provider
      * @param string $mode
@@ -166,7 +167,14 @@ final class importer_settings_test extends \advanced_testcase {
 
         $first = (new importer((int) $target->id, $userid, $mode))->import_quiz((int) $quiz->cmid);
         $second = (new importer((int) $target->id, $userid, $mode))->import_quiz((int) $quiz->cmid);
-        $this->assertEquals($this->used_question($first->cmid)->entryid, $this->used_question($second->cmid)->entryid);
+        if (!self::own_banks()) {
+            $this->assertEquals($this->used_question($first->cmid)->entryid, $this->used_question($second->cmid)->entryid);
+            return;
+        }
+        foreach ([$first, $second] as $result) {
+            $this->assertEquals(\context_module::instance($result->cmid)->id, $this->used_category($result->cmid)->contextid);
+        }
+        $this->assertNotEquals($this->used_question($first->cmid)->entryid, $this->used_question($second->cmid)->entryid);
     }
 
     /**
@@ -182,6 +190,15 @@ final class importer_settings_test extends \advanced_testcase {
         $before = quiz_inspector::fingerprint($contextid);
         $this->set_settings((int) $this->used_question((int) $quiz->cmid)->questionid, 'abc', 1);
         $this->assertNotSame($before, quiz_inspector::fingerprint($contextid));
+    }
+
+    /**
+     * Whether copied quizzes keep their questions in their own bank (Moodle 5.0 and later).
+     *
+     * @return bool
+     */
+    private static function own_banks(): bool {
+        return class_exists('\\core_question\\local\\bank\\question_bank_helper');
     }
 
     /**
@@ -210,8 +227,12 @@ final class importer_settings_test extends \advanced_testcase {
 
         $categories = [];
         $entries = [];
-        // Ticked as new, then twice as a quiz that is already here.
-        foreach (['Week 3' => false, 'Week 3 (2)' => true, 'Week 3 (3)' => false] as $expected => $separate) {
+        // Ticked as new, then twice as a quiz that is already here. On 5.x each copy's category is
+        // in its own bank, so the name is never taken.
+        $expectations = self::own_banks()
+            ? [['Week 3', false], ['Week 3', true], ['Week 3', false]]
+            : [['Week 3', false], ['Week 3 (2)', true], ['Week 3 (3)', false]];
+        foreach ($expectations as [$expected, $separate]) {
             $importer = new importer((int) $target->id, $userid, importer::MODE_EXACT);
             $result = $importer->import_quiz((int) $quiz->cmid, $separate, 'Week 3');
             $category = $this->used_category($result->cmid);
@@ -221,14 +242,16 @@ final class importer_settings_test extends \advanced_testcase {
             $categories[$category->parent][] = $category->id;
             $entries[] = $this->used_question($result->cmid)->entryid;
         }
-        // Side by side, each quiz with a question of its own.
-        $this->assertCount(1, $categories);
+        // Side by side (in the course bank, 4.5) or each in its quiz's bank (5.x), each quiz with a
+        // question of its own.
+        $this->assertCount(self::own_banks() ? 3 : 1, $categories);
         $this->assertCount(3, array_unique($entries));
         $this->assertEquals(3, $DB->count_records('quiz', ['course' => $target->id]));
     }
 
     /**
-     * Two quizzes given the same name in one import share the new category.
+     * Two quizzes given the same name in one import share the new category on Moodle 4.5; on 5.x
+     * each gets a category of that name in its own bank.
      */
     public function test_same_name_in_one_import_is_shared(): void {
         $this->resetAfterTest();
@@ -246,6 +269,11 @@ final class importer_settings_test extends \advanced_testcase {
         $first = $importer->import_quiz((int) $quiz->cmid, false, 'Week 3');
         $second = $importer->import_quiz((int) $other->cmid, false, 'Week 3');
         $this->assertSame('Week 3', $second->group);
-        $this->assertEquals($this->used_category($first->cmid)->id, $this->used_category($second->cmid)->id);
+        if (self::own_banks()) {
+            $this->assertSame('Week 3', $this->used_category($second->cmid)->name);
+            $this->assertNotEquals($this->used_category($first->cmid)->id, $this->used_category($second->cmid)->id);
+        } else {
+            $this->assertEquals($this->used_category($first->cmid)->id, $this->used_category($second->cmid)->id);
+        }
     }
 }

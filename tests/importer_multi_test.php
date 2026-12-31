@@ -53,7 +53,8 @@ final class importer_multi_test extends \advanced_testcase {
             'whole categories' => [importer::MODE_ALL, false],
         ];
         $banks = ['shared bank' => 'shared', 'own banks' => 'own', 'duplicated quizzes' => 'cloned',
-            'questions in the first quiz\'s bank' => 'borrowed', 'first quiz shared, others own' => 'mixed'];
+            'questions in the first quiz\'s bank' => 'borrowed', 'first quiz shared, others own' => 'mixed',
+            'each quiz uses its own bank and a shared one' => 'both'];
         foreach ($banks as $bankname => $bank) {
             foreach (['fixed' => false, 'random' => true] as $slotname => $random) {
                 foreach ($modes as $modename => [$mode, $groups]) {
@@ -73,11 +74,12 @@ final class importer_multi_test extends \advanced_testcase {
      *     questions edited, so their categories and questions keep the first quiz's stamps;
      *     'borrowed': every quiz's category is in the first quiz's own bank, as templates made
      *     before Moodle 5.0 can have it; 'mixed': the first quiz's category is in the course's
-     *     question bank, the others' in their own banks.
+     *     question bank, the others' in their own banks; 'both': each quiz uses half its questions
+     *     from the shared bank and half from its own bank.
      * @param bool $random The quizzes draw their questions at random instead of using them directly.
      * @return array The course and its quizzes.
      */
-    private function create_template(string $bank, bool $random): array {
+    private function create_template(string $bank, bool $random, int $count = 3): array {
         $course = $this->getDataGenerator()->create_course(['fullname' => 'RC 240 TEMPLATE']);
         $generator = $this->getDataGenerator()->get_plugin_generator('core_question');
         $sharedcontextid = \context_course::instance($course->id)->id;
@@ -90,8 +92,17 @@ final class importer_multi_test extends \advanced_testcase {
         if ($bank === 'cloned') {
             return [$course, $this->create_cloned_quizzes($course, $random)];
         }
-        foreach (['Open Book Quiz#2', 'Open Book Quiz #3', 'Test#1 (Remotely Proctored)'] as $name) {
+        $names = ['Open Book Quiz#2', 'Open Book Quiz #3', 'Test#1 (Remotely Proctored)'];
+        for ($i = 4; count($names) < $count; $i++) {
+            $names[] = "Open Book Quiz #$i";
+        }
+        foreach ($names as $name) {
             $quiz = $this->getDataGenerator()->create_module('quiz', ['course' => $course->id, 'name' => $name]);
+            if ($bank === 'both') {
+                $this->add_half_and_half($quiz, $name, $sharedcontextid, $random);
+                $quizzes[] = $quiz;
+                continue;
+            }
             $contextid = match ($bank) {
                 'own' => \context_module::instance($quiz->cmid)->id,
                 'borrowed' => \context_module::instance($quizzes ? $quizzes[0]->cmid : $quiz->cmid)->id,
@@ -115,6 +126,35 @@ final class importer_multi_test extends \advanced_testcase {
             $quizzes[] = $quiz;
         }
         return [$course, $quizzes];
+    }
+
+    /**
+     * Give a quiz half its questions from the shared bank and half from its own bank.
+     *
+     * @param \stdClass $quiz
+     * @param string $name
+     * @param int $sharedcontextid
+     * @param bool $random
+     */
+    private function add_half_and_half(\stdClass $quiz, string $name, int $sharedcontextid, bool $random): void {
+        $generator = $this->getDataGenerator()->get_plugin_generator('core_question');
+        $half = intdiv(self::PER_QUIZ, 2);
+        foreach (['shared' => $sharedcontextid, 'own' => \context_module::instance($quiz->cmid)->id] as $where => $contextid) {
+            $category = $generator->create_question_category(['contextid' => $contextid, 'name' => "$name ($where)"]);
+            for ($i = 1; $i <= $half; $i++) {
+                $question = $generator->create_question('truefalse', null,
+                    ['category' => $category->id, 'name' => "$name $where Q$i", 'questiontext' => "$name $where question $i"]);
+                if (!$random) {
+                    quiz_add_quiz_question($question->id, $quiz);
+                }
+            }
+            if ($random) {
+                \mod_quiz\quiz_settings::create($quiz->id)->get_structure()->add_random_questions(0, $half, [
+                    'filter' => ['category' => ['jointype' => 1, 'values' => [$category->id],
+                        'filteroptions' => ['includesubcategories' => false]]],
+                ]);
+            }
+        }
     }
 
     /**
@@ -272,13 +312,21 @@ final class importer_multi_test extends \advanced_testcase {
             $this->assertSame(self::usage($single[$i]->cmid, (int) $alone->id), $usage, "$quiz->name: same as one by one");
         }
 
-        // No question bank activity is made for nothing: own banks need none, a shared bank needs one.
+        // Every quiz is imported the same way: no question bank activity is ever added (Moodle 5.x),
+        // and each copy's questions are in its own bank.
         if (class_exists('\core_question\local\bank\question_bank_helper')) {
             foreach ([$together, $alone] as $course) {
                 $banks = $DB->count_records_sql(
                     "SELECT COUNT(1) FROM {course_modules} cm JOIN {modules} m ON m.id = cm.module AND m.name = 'qbank'
                       WHERE cm.course = ? AND cm.deletioninprogress = 0", [$course->id]);
-                $this->assertSame(in_array($bank, ['shared', 'mixed']) ? 1 : 0, $banks, 'question banks in the course');
+                $this->assertSame(0, $banks, 'question banks in the course');
+            }
+            foreach ($results as $result) {
+                $this->assertSame(self::PER_QUIZ, $DB->count_records_sql(
+                    "SELECT COUNT(1) FROM {question_bank_entries} qbe
+                       JOIN {question_categories} qc ON qc.id = qbe.questioncategoryid
+                      WHERE qc.contextid = ?", [\context_module::instance($result->cmid)->id]),
+                    "$result->name: questions in its own bank");
             }
         }
 
@@ -290,6 +338,30 @@ final class importer_multi_test extends \advanced_testcase {
                JOIN {context} x ON x.id = qc.contextid
               WHERE x.id = ? OR x.path LIKE ?", [$context->id, $context->path . '/%']);
         $this->assertSame(3 * self::PER_QUIZ, $entries, 'questions in the course');
+    }
+
+    /**
+     * Sixteen quizzes in one job, as in the import that failed in production: the first quiz uses a
+     * shared bank, the others their own banks, some fixed and some random.
+     */
+    public function test_sixteen_quizzes_in_one_job(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        // Twelve quizzes with fixed questions, and four drawing at random from both kinds of bank.
+        [, $fixed] = $this->create_template('mixed', false, 12);
+        [, $random] = $this->create_template('both', true, 4);
+        $quizzes = array_merge($fixed, $random);
+        $target = $this->getDataGenerator()->create_course();
+        $importer = new importer((int) $target->id, (int) get_admin()->id, importer::MODE_EXACT);
+        foreach ($quizzes as $quiz) {
+            $result = $importer->import_quiz((int) $quiz->cmid, false, $quiz->name);
+            $usage = $this->usage($result->cmid, (int) $target->id);
+            $this->assertSame(0, $usage['outside'], "$quiz->name: slots pointing outside the course");
+            $this->assertSame(self::PER_QUIZ, $usage['questions'], "$quiz->name: questions the copy can use");
+            $this->assertEquals(self::PER_QUIZ, $result->questions, "$quiz->name: questions reported");
+        }
+        $this->assertEquals(16, $DB->count_records('quiz', ['course' => $target->id]));
     }
 
     /**

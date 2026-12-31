@@ -73,9 +73,6 @@ class importer {
     /** @var array<int, int> Source category id => its copy in the target course (localised). */
     protected array $local = [];
 
-    /** @var array<int, int> Source bank context id => target bank context id. */
-    protected array $banks = [];
-
     /** @var int Context of the quiz copy being imported. */
     protected int $quizcontextid = 0;
 
@@ -944,55 +941,22 @@ class importer {
     }
 
     /**
-     * The bank in the target course that receives questions from a bank outside it.
+     * The bank in the target course that receives the quiz's questions from a bank outside it.
      *
-     * - Moodle 4.5: the course's own bank.
-     * - A quiz's own bank (Moodle 5.x; a quiz can use questions kept in another quiz's bank): the
-     *   copied quiz's own bank. No question bank activity is made for these.
-     * - A shared question bank (mod_qbank): a question bank activity in the target course named
-     *   like the source bank, reused by the next quizzes and imports.
+     * On Moodle 5.x, always the copied quiz's own bank, wherever the questions come from (a shared
+     * question bank, the quiz's own bank or another quiz's), so every quiz is imported the same way
+     * and an import never adds question bank activities to the course. On 4.5, the course's bank.
      *
      * @param int $sourcecontextid
      * @return int Target bank context id.
      */
     protected function local_bank(int $sourcecontextid): int {
         global $DB;
-        if (in_array($sourcecontextid, $this->course_contextids())) {
-            // A separate copy of questions already in this course: keep them in the same bank.
-            return $sourcecontextid;
-        }
         if (!$DB->record_exists('modules', ['name' => 'qbank'])) {
-            return context_course::instance($this->course->id)->id;
+            return in_array($sourcecontextid, $this->course_contextids())
+                ? $sourcecontextid : context_course::instance($this->course->id)->id;
         }
-        $source = \context::instance_by_id($sourcecontextid);
-        $sourcebank = $source instanceof context_module
-            ? get_coursemodule_from_id('qbank', $source->instanceid, 0, false, IGNORE_MISSING) : false;
-        if ($source instanceof context_module && !$sourcebank) {
-            return $this->quizcontextid;
-        }
-        if (isset($this->banks[$sourcecontextid]) && \context::instance_by_id($this->banks[$sourcecontextid], IGNORE_MISSING)) {
-            return $this->banks[$sourcecontextid];
-        }
-        $name = $sourcebank
-            ? (string) $DB->get_field('qbank', 'name', ['id' => $sourcebank->instance])
-            : get_string('importedquestions', 'local_quizimport');
-        $name = \core_text::substr(trim($name) !== '' ? $name : get_string('importedquestions', 'local_quizimport'),
-            0, \core_question\local\bank\question_bank_helper::BANK_NAME_MAX_LENGTH);
-        // Read the database, not the course cache: a bank made earlier in this process (another
-        // quiz of the same import) may not be in it yet.
-        $existing = $DB->get_records_sql(
-            "SELECT cm.id
-               FROM {course_modules} cm
-               JOIN {modules} m ON m.id = cm.module AND m.name = 'qbank'
-               JOIN {qbank} b ON b.id = cm.instance
-              WHERE cm.course = :course AND cm.deletioninprogress = 0 AND b.name = :name
-           ORDER BY cm.id",
-            ['course' => $this->course->id, 'name' => $name], 0, 1);
-        if ($existing) {
-            return $this->banks[$sourcecontextid] = context_module::instance(reset($existing)->id)->id;
-        }
-        $cm = \core_question\local\bank\question_bank_helper::create_default_open_instance($this->course, $name);
-        return $this->banks[$sourcecontextid] = $cm->context->id;
+        return $this->quizcontextid;
     }
 
     /**
